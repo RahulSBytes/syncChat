@@ -22,7 +22,8 @@ const usePreferencesStore = create(
           return {
             success: false,
             message:
-              error?.response?.data?.message || "Failed to update password",
+              (typeof error === "string" ? error : error?.response?.data?.message) ||
+              "Failed to update password",
           };
         }
 
@@ -45,10 +46,9 @@ const usePreferencesStore = create(
 
         if (data?.preferences) {
           if (data.preferences.appearance?.theme) {
-            document.documentElement.classList.toggle(
-              "dark",
-              data.preferences.appearance.theme === "dark"
-            );
+            const isDark = data.preferences.appearance.theme === "dark";
+            useChatStore.getState().setDarkMode(isDark);
+            document.documentElement.classList.toggle("dark", isDark);
           }
 
           if (data.preferences.appearance?.fontSize) {
@@ -70,7 +70,7 @@ const usePreferencesStore = create(
       },
 
       updateAppearance: async (settings) => {
-        const [_, error] = await apiRequest(
+        const [data, error] = await apiRequest(
           axios.patch(`${server}/api/v1/preferences/appearance`, settings, {
             withCredentials: true,
           })
@@ -78,17 +78,20 @@ const usePreferencesStore = create(
 
         if (error) return false;
 
-        set((state) => ({
-          preferences: {
-            ...state.preferences,
-            appearance: { ...state.preferences.appearance, ...settings },
-          },
-        }));
+        if (data?.preferences) {
+          set({ preferences: data.preferences });
+        } else {
+          set((state) => ({
+            preferences: {
+              ...state.preferences,
+              appearance: { ...state.preferences?.appearance, ...settings },
+            },
+          }));
+        }
 
         if (settings.theme) {
           const isDark = settings.theme === "dark";
           useChatStore.getState().setDarkMode(isDark);
-
           document.documentElement.classList.toggle("dark", isDark);
         }
 
@@ -96,6 +99,13 @@ const usePreferencesStore = create(
           document.documentElement.style.setProperty(
             "--font-size",
             settings.fontSize
+          );
+        }
+
+        if (settings.accentColor) {
+          document.documentElement.style.setProperty(
+            "--accent-color",
+            settings.accentColor
           );
         }
 

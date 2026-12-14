@@ -13,6 +13,7 @@ import ResponsiveLayout from "./components/layout/ResponsiveLayout.jsx";
 import GlobalSocketHandler from "./components/minicomponents/GlobalSocketHandler.jsx";
 import SocketHandler from "./components/minicomponents/SocketHandler.jsx";
 import Settings from "./components/settings/Settings.jsx";
+import usePreferencesStore from "./store/usePreferencesStore.js";
 
 const Signup = lazy(() => import("./components/Signup.jsx"));
 const Login = lazy(() => import("./components/layout/Login.jsx"));
@@ -38,7 +39,7 @@ const router = createBrowserRouter(
         <Route path="chats/:id" element={<Chats />} />
       </Route>
 
-      <Route path="/settings" element={<Settings />}>
+      <Route path="/settings" element={<ProtectRoute><Settings /></ProtectRoute>}>
         <Route index element={<ProfileTab />} />
         <Route path="profile" element={<ProfileTab />} />
         <Route path="appearance" element={<AppearanceTab />} />
@@ -66,14 +67,20 @@ const router = createBrowserRouter(
 
 
 function App() {
-  const { userNotExists, userExists } = useAuthStore();
-
+  const { user, userNotExists, userExists } = useAuthStore();
+  const fetchPreferences = usePreferencesStore((state) => state.fetchPreferences);
 
   useEffect(() => {
     axios.get(`${server}/api/v1/users/getmyprofile`, { withCredentials: true })
       .then(({ data }) => userExists(data.data))
       .catch(() => userNotExists());
   }, [userExists, userNotExists]);
+
+  useEffect(() => {
+    if (user) {
+      fetchPreferences();
+    }
+  }, [user, fetchPreferences]);
 
 
 

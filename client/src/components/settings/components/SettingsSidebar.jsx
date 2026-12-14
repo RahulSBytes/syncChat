@@ -29,12 +29,12 @@ export default function SettingsSidebar({ activeTab, mobileMenuOpen, setMobileMe
 
   return (
     <div
-      className={`fixed lg:relative inset-y-0 left-0 z-50 w-72 bg-searchbar dark:bg-searchbar-dark  
+      className={`md:hidden fixed inset-y-0 left-0 z-50 w-72 bg-searchbar dark:bg-searchbar-dark  
         flex flex-col transform transition-transform duration-300 
-        ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
     >
       {/* Desktop header */}
-      <div className="hidden lg:flex items-center gap-4 p-6 border-b border-[#323232]">
+      <div className="hidden lg:flex items-center gap-4 p-6 border-b border-zinc-300 dark:border-[#323232]">
         <button
           className="text-secondary dark:text-secondary-dark hover:bg-zinc-300 dark:hover:bg-zinc-600 p-2 rounded-full transition-colors"
           onClick={onBack}

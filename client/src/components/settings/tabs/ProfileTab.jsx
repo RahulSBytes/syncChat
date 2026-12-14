@@ -52,7 +52,7 @@ function AvatarUpload({ currentAvatar, onChange, watch }) {
         </label>
       </div>
       <div className="text-center sm:text-left">
-        <p className="font-medium text-primary dark:text-primary md:text-lg">Profile Picture</p>
+        <p className="font-medium text-primary dark:text-primary-dark md:text-lg">Profile Picture</p>
         <p className="text-xs md:text-sm text-muted dark:text-muted-dark">Click camera icon to change (Max 2MB)</p>
       </div>
     </div>

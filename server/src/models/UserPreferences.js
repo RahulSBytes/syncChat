@@ -43,6 +43,10 @@ const userPreferencesSchema = new mongoose.Schema(
         type: Boolean,
         default: true,
       },
+      lastSeenVisible: {
+        type: Boolean,
+        default: true,
+      },
     },
 
     messageBubbleStyle: {
@@ -66,7 +70,7 @@ const userPreferencesSchema = new mongoose.Schema(
       default: true,
     },
 
-    ticKsound: {
+    tickSound: {
       type: Boolean,
       default: true,
     },

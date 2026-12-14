@@ -72,7 +72,7 @@ export default function PrivacyTab() {
         >
           <select
             {...register('profilePhotoVisibility')}
-            className="bg-[#404040] rounded-lg px-3 md:px-4 py-2 text-white 
+            className="bg-surface dark:bg-[#404040] border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 md:px-4 py-2 text-primary dark:text-white
               focus:outline-none focus:border-[#248f60] transition-colors"
           >
             <option value="everyone">Everyone</option>
@@ -88,7 +88,7 @@ export default function PrivacyTab() {
         >
           <select
             {...register('onlineStatusVisibility')}
-            className="bg-[#404040] rounded-lg px-3 md:px-4 py-2 text-white 
+            className="bg-surface dark:bg-[#404040] border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 md:px-4 py-2 text-primary dark:text-white
               focus:outline-none focus:border-[#248f60] transition-colors"
           >
             <option value="everyone">Everyone</option>
@@ -127,7 +127,7 @@ export default function PrivacyTab() {
               </h3>
               <p className="text-xs md:text-sm text-muted dark:text-muted-dark mt-1">Change your account password</p>
             </div>
-            <ChevronRight size={20} className="text-zinc-400 group-hover:text-white transition-colors" />
+            <ChevronRight size={20} className="text-muted dark:text-zinc-400 group-hover:text-primary dark:group-hover:text-white transition-colors" />
           </button>
         </div>
       </div>

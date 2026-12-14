@@ -79,7 +79,7 @@ export const updatePassword = async (req, res, next) => {
 export const getPreferences = async (req, res) => {
   try {
     let preferences = await UserPreferences.findOne({
-      userId: req.UserPreferences,
+      userId: req.user,
     });
 
     if (!preferences) {
@@ -121,7 +121,7 @@ export const updateAppearance = async (req, res) => {
     }
 
     const preferences = await UserPreferences.findOneAndUpdate(
-      { userId: req.user._id },
+      { userId: req.user },
       { $set: updates },
       { new: true, upsert: true, runValidators: true }
     );
@@ -224,7 +224,7 @@ export const updatePrivacy = async (req, res) => {
     const { profilePhoto, onlineStatus, typingIndicator } = req.body;
 
     // Validate input
-    const allowedFields = ["profilePhoto", "onlineStatus", "typingIndicator"];
+    const allowedFields = ["profilePhoto", "onlineStatus", "typingIndicator", "lastSeenVisible"];
     const updates = {};
 
     Object.keys(req.body).forEach((key) => {
@@ -241,7 +241,7 @@ export const updatePrivacy = async (req, res) => {
     }
 
     const preferences = await UserPreferences.findOneAndUpdate(
-      { userId: req.user._id },
+      { userId: req.user },
       { $set: updates },
       { new: true, upsert: true, runValidators: true }
     );
@@ -313,7 +313,7 @@ export const updateGeneralSettings = async (req, res) => {
     }
 
     const preferences = await UserPreferences.findOneAndUpdate(
-      { userId: req.user._id },
+      { userId: req.user },
       { $set: updates },
       { new: true, upsert: true, runValidators: true }
     );
@@ -389,7 +389,7 @@ export const toggleSetting = async (req, res) => {
     }
 
     const preferences = await UserPreferences.findOneAndUpdate(
-      { userId: req.user._id },
+      { userId: req.user },
       { $set: { [key]: value } },
       { new: true, upsert: true, runValidators: true }
     );
@@ -415,9 +415,9 @@ export const resetPreferences = async (req, res) => {
   console.log("backend resetPreferences");
 
   try {
-    await UserPreferences.findOneAndDelete({ userId: req.user._id });
+    await UserPreferences.findOneAndDelete({ userId: req.user });
 
-    const preferences = await UserPreferences.create({ userId: req.user._id });
+    const preferences = await UserPreferences.create({ userId: req.user });
 
     res.status(200).json({
       success: true,
@@ -480,7 +480,7 @@ export const updateMultipleSettings = async (req, res) => {
     }
 
     const preferences = await UserPreferences.findOneAndUpdate(
-      { userId: req.user._id },
+      { userId: req.user },
       { $set: updates },
       { new: true, upsert: true, runValidators: true }
     );

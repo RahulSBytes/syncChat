@@ -69,10 +69,10 @@ export default function AppearanceTab() {
         >
           <select
             {...register('theme')}
-            className="bg-zinc-600 rounded-lg px-3 md:px-4 py-2 border border-red-600  text-white 
+            className="bg-surface dark:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 md:px-4 py-2 text-primary dark:text-white
               focus:outline-none focus:border-[#248f60] transition-colors"
           >
-            <option value="dark" >Dark</option>
+            <option value="dark">Dark</option>
             <option value="light">Light</option>
           </select>
         </SettingItem>
@@ -84,7 +84,7 @@ export default function AppearanceTab() {
         >
           <select
             {...register('fontSize')}
-            className="bg-zinc-600 rounded-lg px-3 md:px-4 py-2 text-white 
+            className="bg-surface dark:bg-zinc-700 border border-zinc-300 dark:border-zinc-600 rounded-lg px-3 md:px-4 py-2 text-primary dark:text-white
               focus:outline-none focus:border-[#248f60] transition-colors"
           >
             <option value="small">Small</option>
@@ -100,18 +100,18 @@ export default function AppearanceTab() {
                 <MessageSquare size={16} className="md:w-[18px] md:h-[18px]" />
                 Message Bubble Style
               </h3>
-              <p className="text-xs md:text-sm text-zinc-400 mt-1">Choose message bubble appearance</p>
+              <p className="text-xs md:text-sm text-muted dark:text-muted-dark mt-1">Choose message bubble appearance</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {bubbleStyles.map((style) => (
                 <button
                   key={style}
                   type="button"
-                  onClick={() => setValue('messageBubbleStyle', style)}
+                  onClick={() => setValue('messageBubbleStyle', style, { shouldDirty: true })}
                   className={`px-4 py-2 rounded-lg text-sm transition-colors capitalize ${
                     watch('messageBubbleStyle') === style
-                      ? 'bg-accent text-secondary dark:text-secondary-dark'
-                      : 'bg-zinc-400 dark:bg-zinc-600 text-secondary dark:select-secondary-dark hover:text-white hover:bg-muted dark:hover:bg-muted-dark'
+                      ? 'bg-accent text-white'
+                      : 'bg-zinc-200 dark:bg-zinc-700 text-primary dark:text-secondary-dark hover:bg-zinc-300 dark:hover:bg-zinc-600'
                   }`}
                 >
                   {style}
@@ -126,13 +126,23 @@ export default function AppearanceTab() {
           description="Customize app accent color"
           icon={Sparkles}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <input
               type="color"
               {...register('accentColor')}
-              className="w-12 h-10 bg-transparent border-2 border-muted  cursor-pointer"
+              className="w-12 h-10 bg-transparent border-2 border-muted dark:border-muted-dark rounded cursor-pointer"
             />
             <span className="text-sm text-muted dark:text-muted-dark font-mono">{watch('accentColor')}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setValue('accentColor', '#248f60', { shouldDirty: true });
+                document.documentElement.style.setProperty('--accent-color', '#248f60');
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface dark:bg-zinc-700 text-primary dark:text-white border border-zinc-300 dark:border-zinc-600 hover:bg-zinc-200 dark:hover:bg-zinc-600 transition-colors cursor-pointer"
+            >
+              Reset to default
+            </button>
           </div>
         </SettingItem>
 
@@ -146,10 +156,10 @@ export default function AppearanceTab() {
               <button
                 key={format.value}
                 type="button"
-                onClick={() => setValue('timeFormat', format.value)}
+                onClick={() => setValue('timeFormat', format.value, { shouldDirty: true })}
                 className={`px-3 md:px-4 py-1.5 md:py-2 rounded text-sm transition-colors ${
                   watch('timeFormat') === format.value
-                    ? 'bg-accent text-secondary dark:text-secondary-dark'
+                    ? 'bg-accent text-white'
                     : 'text-muted dark:text-muted-dark'
                 }`}
               >
