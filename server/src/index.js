@@ -11,6 +11,7 @@ import userRoutes from "./routes/user.routes.js";
 import chatRoutes from "./routes/chat.routes.js";
 import messageRoutes from "./routes/message.routes.js";
 import preferencesRoutes from "./routes/preferencesRoutes.js";
+import storyRoutes from "./routes/story.routes.js";
 import connectDB from "./utils/db.js";
 import cors from "cors";
 import { createServer } from "http";
@@ -45,6 +46,7 @@ app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/chats", chatRoutes);
 app.use("/api/v1/messages", messageRoutes);
 app.use("/api/v1/preferences", preferencesRoutes);
+app.use("/api/v1/stories", storyRoutes);
 
 const io = new Server(server, {
   cors: corsOptions,
