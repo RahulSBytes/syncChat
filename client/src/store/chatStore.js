@@ -31,6 +31,13 @@ export const useChatStore = create(
           notificationCount: state.notificationCount + 1,
         })),
 
+      decrementNotification: () =>
+        set((state) => ({
+          notificationCount: Math.max(0, state.notificationCount - 1),
+        })),
+
+      setNotificationCount: (count) => set({ notificationCount: count }),
+
       resetNotificationCount: () => set({ notificationCount: 0 }),
 
       setNewMessagesAlert: ({ chatId }) =>

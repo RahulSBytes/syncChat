@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Bell, LogOut, Menu,X } from 'lucide-react'
 import { useChatStore } from '../../store/chatStore.js'
 import { useUIStore } from '../../store/store.js'
@@ -10,8 +11,21 @@ function MobileHeader({ user }) {
 
     const { setIsNewGroupClicked, setIsSearchPeopleClicked, setIsNotificationClicked } = useUIStore();
     const logout = useAuthStore((state) => state.logout)
-    const totalUnread = useApiStore((state) => state.totalUnread);
+    const notificationCount = useChatStore((state) => state.notificationCount);
+    const setNotificationCount = useChatStore((state) => state.setNotificationCount);
+    const fetchNotifications = useApiStore((state) => state.fetchNotifications);
     const toggleDarkMode = useChatStore(state => state.toggleDarkMode)
+
+    useEffect(() => {
+        if (!user) return;
+        fetchNotifications().then((res) => {
+            if (res && typeof res.unreadCount === "number") {
+                setNotificationCount(res.unreadCount);
+            } else if (Array.isArray(res)) {
+                setNotificationCount(res.length);
+            }
+        });
+    }, [user, fetchNotifications, setNotificationCount]);
     const navigate = useNavigate()
 
 
@@ -41,8 +55,8 @@ function MobileHeader({ user }) {
                 </label>
                 <div onClick={setIsNotificationClicked} className="md:hidden  indicator relative hover:text-accent  dark:hover:text-accent  cursor-pointer">
                     <Bell size={22} strokeWidth={2.5} className='  text-secondary dark:text-secondary-dark hover:text-accent dark:hover:text-accent ' />
-                    {totalUnread > 0 && <span className="badge badge-xs badge-primary bg-[#248F60] indicator-item  absolute top-1 right-1">
-                        {totalUnread > 99 ? "99+" : totalUnread}
+                    {notificationCount > 0 && <span className="badge badge-xs badge-primary bg-[#248F60] indicator-item  absolute top-1 right-1">
+                        {notificationCount > 99 ? "99+" : notificationCount}
                     </span>}
                 </div>
             </div>

@@ -14,12 +14,23 @@ import {
   MESSAGE_DELETED,
   UPDATE_LAST_MESSAGE,
   UPDATE_CHAT,
+  NEW_REQUEST,
+  NEW_STORY,
+  MESSAGE_REACTION,
+  MESSAGE_EDITED,
+  NEW_NOTIFICATION,
+  ALERT,
 } from "../../constants/events";
+import { useStoryStore } from "../../store/storyStore";
+import usePreferencesStore from "../../store/usePreferencesStore";
+import toast from "react-hot-toast";
 
 function GlobalSocketHandler() {
   const socket = getSocket();
   const user = useAuthStore((state) => state.user);
   const currentSelectedChatId = useChatStore((state) => state.currentSelectedChatId);
+  const incrementNotification = useChatStore((state) => state.incrementNotification);
+  const fetchStories = useStoryStore((state) => state.fetchStories);
   
 
   const { 
@@ -27,6 +38,8 @@ function GlobalSocketHandler() {
     updateMessageStatuses, 
     
     updateMessageDeletionFromSocket,
+    updateMessageReactionFromSocket,
+    updateMessageEditFromSocket,
     updateContactsList,
     fetchContact,
     incrementUnreadCount,  
@@ -35,6 +48,43 @@ function GlobalSocketHandler() {
   } = useApiStore();
 
   useSocketEvents(socket, {
+    [NEW_REQUEST]: () => {
+      incrementNotification();
+    },
+
+    [NEW_STORY]: () => {
+      fetchStories();
+    },
+
+    [MESSAGE_REACTION]: (data) => {
+      updateMessageReactionFromSocket(data);
+    },
+
+    [MESSAGE_EDITED]: (data) => {
+      updateMessageEditFromSocket(data);
+    },
+
+    [NEW_NOTIFICATION]: (data) => {
+      if (data?.recipient && user?._id && String(data.recipient) !== String(user._id)) {
+        return;
+      }
+      incrementNotification();
+      const prefs = usePreferencesStore.getState().preferences;
+      if (
+        data?.type === "new_message" &&
+        data?.chatId !== currentSelectedChatId &&
+        prefs?.notifications !== false
+      ) {
+        toast(data.message, { icon: "💬" });
+      }
+    },
+
+    [ALERT]: (data) => {
+      if (data?.message) {
+        toast(data.message, { icon: "🔔" });
+      }
+    },
+
     [NEW_MESSAGE]: async (data) => {
       
       const isMyMessage = data.sender._id === user?._id;
