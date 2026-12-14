@@ -21,6 +21,8 @@ import {
   markMessagesAsRead,
   markAllMessagesAsDelivered,
   getUnreadCounts,
+  reactToMessage,
+  editMessage,
 } from "../controllers/chat.controller.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
 import { attachmentFiles, singleAvatar } from "../middleware/multer.js";
@@ -51,6 +53,8 @@ router.post("/:chatId/unblock", unblockChat);
 router.put("/delivered/:chatId", markMessagesAsDelivered);
 router.put("/read/:chatId", markMessagesAsRead);
 router.get("/unread-counts", getUnreadCounts);
+router.post("/:messageId/react", reactToMessage);
+router.patch("/:messageId/edit", editMessage);
 
 
 export default router;

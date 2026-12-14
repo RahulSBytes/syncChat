@@ -1,10 +1,10 @@
-import { X, Play, Pause, Download, FileText, File, Eye, Music, Video, Image as ImageIcon } from 'lucide-react';
+import { ArrowLeft, X, Play, Pause, Download, FileText, File, Eye, Music, Video, Image as ImageIcon } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { textFiles } from '../constants/constants';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { coy } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
-function ShowProfileAttachmentList({ files, onClose }) {
+function ShowProfileAttachmentList({ files, title = "Attachments", onClose }) {
     const [playingAudio, setPlayingAudio] = useState(null);
     const [mediaPopup, setMediaPopup] = useState(null);
     const audioRefs = useRef({});
@@ -291,95 +291,94 @@ function ShowProfileAttachmentList({ files, onClose }) {
 
     return (
         <>
-            {/* Main popup */}
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-40">
-                <div className="bg-surface dark:bg-surface-dark rounded-lg max-w-md w-full mx-4 max-h-[80vh] overflow-hidden flex flex-col">
-                    {/* Header with close button */}
-                    <div className="flex justify-between items-center p-4 border-b border-gray-600">
-                        <h3 className="text-lg font-semibold text-muted dark:text-muted-dark">Attachments ({files.length})</h3>
-                        <button
-                            onClick={onClose}
-                            className="text-secondary dark:text-secondary-dark transition-colors"
-                        >
-                            <X size={24} />
-                        </button>
-                    </div>
+            <div className="flex flex-col h-full min-h-0 flex-1">
+                <div className="flex items-center gap-2 pb-3 mb-2 border-b border-zinc-200 dark:border-zinc-800">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Back to details"
+                        className="p-1.5 rounded-full hover:bg-surface dark:hover:bg-surface-dark text-primary dark:text-primary-dark transition cursor-pointer"
+                    >
+                        <ArrowLeft size={18} />
+                    </button>
+                    <h3 className="text-base font-semibold text-primary dark:text-primary-dark truncate">
+                        {title} ({files.length})
+                    </h3>
+                </div>
 
-                    <div className="flex-1 overflow-y-auto p-4 space-y-2">
-                        {files.length === 0 ? (
-                            <div className="text-center text-placeholder-txt py-8">
-                                No files available
-                            </div>
-                        ) :
-                            files.map((file, index) => (
-                                <div
-                                    key={file.public_id || index}
-                                    className="flex items-center gap-3 p-3 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg cursor-pointer transition-colors"
-                                    onClick={(e) => handleFileView(file, e)}
-                                >
-                                    <div className="flex-shrink-0 w-12 h-12 rounded overflow-hidden bg-gray-700 flex items-center justify-center">
-                                        {file.fileType === 'image' ? (
-                                            <img
+                <div className="flex-1 overflow-y-auto scrollbar-thin space-y-2 pr-1">
+                    {files.length === 0 ? (
+                        <div className="text-center text-placeholder-txt py-10 text-sm">
+                            No files available
+                        </div>
+                    ) :
+                        files.map((file, index) => (
+                            <div
+                                key={file.public_id || index}
+                                className="flex items-center gap-2.5 p-2.5 bg-surface/50 dark:bg-surface-dark/50 hover:bg-surface dark:hover:bg-surface-dark rounded-xl cursor-pointer transition-colors"
+                                onClick={(e) => handleFileView(file, e)}
+                            >
+                                <div className="flex-shrink-0 w-10 h-10 rounded-lg overflow-hidden bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center">
+                                    {file.fileType === 'image' ? (
+                                        <img
+                                            src={file.url}
+                                            className="w-full h-full object-cover"
+                                            alt="Preview"
+                                        />
+                                    ) : file.fileType === 'video' ? (
+                                        <div className="relative w-full h-full">
+                                            <video
                                                 src={file.url}
                                                 className="w-full h-full object-cover"
-                                                alt="Preview"
+                                                muted
                                             />
-                                        ) : file.fileType === 'video' ? (
-                                            <div className="relative w-full h-full">
-                                                <video
-                                                    src={file.url}
-                                                    className="w-full h-full object-cover"
-                                                    muted
-                                                />
-                                                <div className="absolute inset-0 bg-black bg-opacity-30 flex items-center justify-center">
-                                                    <Play size={16} className="text-white" />
-                                                </div>
+                                            <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                                                <Play size={14} className="text-white" />
                                             </div>
-                                        ) : (
-                                            getFileIcon(file.fileType, file.filename)
-                                        )}
-                                    </div>
-
-                                  
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-secondary dark:text-secondary-dark text-sm truncate font-medium">{file.filename || 'Unnamed file'}</p>
-                                        <p className="text-gray-500 text-xs">{formatFileSize(file.fileSize)}</p>
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                        {file.fileType === 'audio' && (
-                                            <button
-                                                onClick={(e) => handleAudioPlay(file, e)}
-                                                className="text-blue-400 hover:text-blue-300 p-1 transition-colors"
-                                                title={playingAudio === file.public_id ? 'Pause' : 'Play'}
-                                            >
-                                                {playingAudio === file.public_id ?
-                                                    <Pause size={18} /> : <Play size={18} />
-                                                }
-                                            </button>
-                                        )}
-
-                                        {(file.fileType === 'image' || file.fileType === 'video' || file.fileType === 'raw') && (
-                                            <button
-                                                onClick={(e) => handleFileView(file, e)}
-                                                className="text-accent  p-1 transition-colors"
-                                                title="View"
-                                            >
-                                                <Eye size={18} />
-                                            </button>
-                                        )}
-
-                                        <button
-                                            onClick={(e) => handleDownload(file, e)}
-                                            className="text-gray-500  p-1 transition-colors"
-                                            title="Download"
-                                        >
-                                            <Download size={18} />
-                                        </button>
-                                    </div>
+                                        </div>
+                                    ) : (
+                                        getFileIcon(file.fileType, file.filename)
+                                    )}
                                 </div>
-                            ))}
-                    </div>
+
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-primary dark:text-primary-dark text-xs truncate font-medium">{file.filename || 'Unnamed file'}</p>
+                                    <p className="text-muted dark:text-muted-dark text-[10px]">{formatFileSize(file.fileSize)}</p>
+                                </div>
+
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                    {file.fileType === 'audio' && (
+                                        <button
+                                            onClick={(e) => handleAudioPlay(file, e)}
+                                            className="text-blue-400 hover:text-blue-300 p-1 transition-colors cursor-pointer"
+                                            title={playingAudio === file.public_id ? 'Pause' : 'Play'}
+                                        >
+                                            {playingAudio === file.public_id ?
+                                                <Pause size={15} /> : <Play size={15} />
+                                            }
+                                        </button>
+                                    )}
+
+                                    {(file.fileType === 'image' || file.fileType === 'video' || file.fileType === 'raw') && (
+                                        <button
+                                            onClick={(e) => handleFileView(file, e)}
+                                            className="text-accent p-1 transition-colors cursor-pointer"
+                                            title="View"
+                                        >
+                                            <Eye size={15} />
+                                        </button>
+                                    )}
+
+                                    <button
+                                        onClick={(e) => handleDownload(file, e)}
+                                        className="text-muted dark:text-muted-dark hover:text-primary dark:hover:text-white p-1 transition-colors cursor-pointer"
+                                        title="Download"
+                                    >
+                                        <Download size={15} />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
                 </div>
             </div>
 

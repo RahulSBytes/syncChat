@@ -3,8 +3,11 @@ import {
   CHAT_CLEARED,
   UPDATE_CHAT,
   MESSAGE_DELETED,
+  MESSAGE_EDITED,
+  MESSAGE_REACTION,
   NEW_CONTACT_ADDED,
   NEW_MESSAGE,
+  NEW_REQUEST,
   REFETCH_CHATS,
   UPDATE_LAST_MESSAGE,
   UPDATE_UNREAD_COUNT,
@@ -27,6 +30,7 @@ import { deleteFromCloudinary } from "../utils/cloudinary.js";
 import { v2 as cloudinary } from "cloudinary";
 import ChatRequest from "../models/chatrequest.model.js";
 import { emitEvent } from "../utils/socketHelpers.js";
+import { createAndEmitNotification } from "../utils/notificationHelper.js";
 import mongoose from "mongoose";
 
 
@@ -527,6 +531,7 @@ export async function deleteForMe(req, res, next) {
       });
     }
 
+    await message.populate("sender", "fullName username avatar");
     emitEvent(
       req,
       MESSAGE_DELETED,
@@ -627,6 +632,7 @@ export async function deleteForEveryone(req, res, next) {
 
 
 
+    await message.populate("sender", "fullName username avatar");
     emitEvent(
       req,
       MESSAGE_DELETED,
@@ -727,8 +733,11 @@ export async function createGroupChat(req, res, next) {
     const { name, members, description } = req.body || {};
 
     if (!name || !members)
-      next(new customError("name and members are required", 400));
-    const allMembers = [...JSON.parse(members), req.user];
+      return next(new customError("name and members are required", 400));
+
+    const invitedIds = JSON.parse(members).filter(
+      (id) => String(id) !== String(req.user)
+    );
 
     const { public_id, url } = req.file
       ? (await uploadFilesToCloudinary([req.file]))[0]
@@ -736,7 +745,7 @@ export async function createGroupChat(req, res, next) {
 
     const group = await Chat.create({
       name,
-      members: allMembers,
+      members: [req.user],
       groupChat: true,
       description,
       avatar: { public_id, url },
@@ -748,16 +757,25 @@ export async function createGroupChat(req, res, next) {
         new customError("error creating group :: group not created", 400)
       );
 
-    const userChatPromises = group.members.map((memberId) =>
-      UserChat.create({
-        userId: memberId,
-        chatId: group._id,
-      })
-    );
+    await UserChat.create({
+      userId: req.user,
+      chatId: group._id,
+    });
 
-    const check = await Promise.all(userChatPromises);
+    if (invitedIds.length > 0) {
+      await ChatRequest.insertMany(
+        invitedIds.map((memberId) => ({
+          sender: req.user,
+          receiver: memberId,
+          type: "group",
+          chatId: group._id,
+          status: "pending",
+        }))
+      );
+      emitEvent(req, NEW_REQUEST, invitedIds);
+    }
 
-    emitEvent(req, REFETCH_CHATS, group.members);
+    emitEvent(req, REFETCH_CHATS, [req.user]);
 
     return res.status(200).json({
       success: true,
@@ -766,6 +784,7 @@ export async function createGroupChat(req, res, next) {
     });
   } catch (error) {
     console.log("error creating group ::", error);
+    return next(error);
   }
 }
 
@@ -794,8 +813,31 @@ export async function getMyChats(req, res, next) {
       return next(new customError("Error fetching chats", 400));
     }
 
+    const groupChatIds = userChats
+      .filter((uc) => uc.chatId?.groupChat)
+      .map((uc) => uc.chatId._id);
+
+    const groupInvites = groupChatIds.length
+      ? await ChatRequest.find({
+          chatId: { $in: groupChatIds },
+          type: "group",
+        })
+          .populate("receiver", "fullName username avatar")
+          .lean()
+      : [];
+
+    const invitesByChat = new Map();
+    for (const inv of groupInvites) {
+      const key = String(inv.chatId);
+      if (!invitesByChat.has(key)) invitesByChat.set(key, []);
+      invitesByChat.get(key).push(inv);
+    }
+
     const chats = userChats.map((uc) => ({
       ...uc.chatId,
+      groupInvites: uc.chatId?.groupChat
+        ? invitesByChat.get(String(uc.chatId._id)) || []
+        : [],
       lastMessage: uc.lastMessage,
       lastMessageTime: uc.lastMessageTime,
       isBlocked: uc.isBlocked,
@@ -820,6 +862,35 @@ export async function getMyChats(req, res, next) {
 export async function findUsers(req, res, next) {
   try {
     const query = req.query.q?.trim();
+    const includeAll = req.query.includeAll === "true";
+
+    res.set("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    if (includeAll) {
+      const filter = query
+        ? {
+            $and: [
+              {
+                $or: [
+                  { username: { $regex: new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") } },
+                  { email: { $regex: new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") } },
+                  { fullName: { $regex: new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") } },
+                ],
+              },
+              { _id: { $ne: req.user } },
+            ],
+          }
+        : { _id: { $ne: req.user } };
+
+      const users = await User.find(filter)
+        .select("username email fullName avatar")
+        .limit(30)
+        .lean();
+
+      return res.status(200).json(users);
+    }
 
     if (!query) {
       return res.status(200).json([]);
@@ -829,10 +900,6 @@ export async function findUsers(req, res, next) {
       return res.status(200).json([]);
     }
 
-    res.set("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.set("Pragma", "no-cache");
-    res.set("Expires", "0");
-
     const oneOnOneChats = await Chat.find(
       {
         members: { $in: [req.user] },
@@ -841,7 +908,11 @@ export async function findUsers(req, res, next) {
       "members"
     ).lean();
     const sentFriendRequests = await ChatRequest.find(
-      { sender: req.user },
+      {
+        sender: req.user,
+        $or: [{ type: "friend" }, { type: { $exists: false } }],
+        status: "pending",
+      },
       "receiver"
     ).lean();
 
@@ -928,44 +999,45 @@ export async function addMembers(req, res, next) {
       );
     }
 
-    chat.removedMembers = chat.removedMembers.filter(
-      (el) => !areIdsEqual(el.userId, user._id)
-    );
-    chat.members.push(user._id);
-    await chat.save();
-
-    const existingUserChat = await UserChat.findOne({
-      userId: user._id,
+    const existingInvite = await ChatRequest.findOne({
       chatId: chat._id,
+      receiver: user._id,
+      type: "group",
+      status: "pending",
     });
 
-    if (existingUserChat) {
-      existingUserChat.isActive = true;
-      existingUserChat.leftAt = null;
-      await existingUserChat.save();
-    } else {
-      await UserChat.create({
-        userId: user._id,
-        chatId: chat._id,
-        lastMessage: { message: "no message yet" },
-        lastMessageTime: null,
-        isActive: true,
-      });
+    if (existingInvite) {
+      return next(new customError("Invitation already sent to this user", 400));
     }
 
-    const updatedChat = await Chat.findById(chatId)
-      .populate("members", "fullName username avatar")
-      .populate("removedMembers.userId", "fullName username avatar");
+    await ChatRequest.findOneAndUpdate(
+      { chatId: chat._id, receiver: user._id, type: "group" },
+      {
+        sender: req.user,
+        receiver: user._id,
+        type: "group",
+        chatId: chat._id,
+        status: "pending",
+      },
+      { upsert: true, new: true }
+    );
 
-    emitEvent(req, UPDATE_CHAT, updatedChat.members, {
-      _id: updatedChat._id,
-      removedMembers: updatedChat.removedMembers,
-      members: updatedChat.members,
+    const groupInvites = await ChatRequest.find({
+      chatId: chat._id,
+      type: "group",
+    })
+      .populate("receiver", "fullName username avatar")
+      .lean();
+
+    emitEvent(req, NEW_REQUEST, [user._id]);
+    emitEvent(req, UPDATE_CHAT, chat.members, {
+      _id: chat._id,
+      groupInvites,
     });
 
     return res.status(200).json({
       success: true,
-      message: "member added successfully",
+      message: "group invitation sent",
     });
   } catch (error) {
     console.log("error adding members :: ", error);
@@ -1028,6 +1100,16 @@ export async function removeMember(req, res, next) {
         leftAt: new Date(),
       }
     );
+
+    const remover = await User.findById(req.user).select("username").lean();
+    await createAndEmitNotification({
+      req,
+      recipientId: memberId,
+      senderId: req.user,
+      type: "group_removed",
+      message: `${remover?.username || "Admin"} removed you from ${chat.name}`,
+      chatId: chat._id,
+    });
 
     const updatedChat = await Chat.findById(chatId)
       .populate("members", "fullName username avatar")
@@ -1111,6 +1193,18 @@ export async function leaveGroup(req, res, next) {
       }
     );
 
+    if (newCreatorId) {
+      const leaver = await User.findById(userId).select("username").lean();
+      await createAndEmitNotification({
+        req,
+        recipientId: newCreatorId,
+        senderId: userId,
+        type: "group_ownership",
+        message: `${leaver?.username || "Previous creator"} made you the creator of ${chat.name}`,
+        chatId: chat._id,
+      });
+    }
+
     const updatedChat = await Chat.findById(chatId)
       .populate("members", "fullName username avatar")
       .populate("removedMembers.userId", "fullName username avatar");
@@ -1170,6 +1264,21 @@ export async function deleteGroup(req, res, next) {
     ]);
 
     emitEvent(req, REFETCH_CHATS, members, { chatId });
+
+    const deleter = await User.findById(userId).select("username").lean();
+    await Promise.all(
+      members
+        .filter((m) => !areIdsEqual(m, userId))
+        .map((m) =>
+          createAndEmitNotification({
+            req,
+            recipientId: m,
+            senderId: userId,
+            type: "group_deleted",
+            message: `${deleter?.username || "Creator"} deleted the group "${chat.name}"`,
+          })
+        )
+    );
 
     return res.status(200).json({
       success: true,
@@ -1275,11 +1384,23 @@ export async function sendMessage(req, res, next) {
         chatId,
         increment: 1, // Increment by 1
       });
+      await Promise.all(
+        recipients.map((recipientId) =>
+          createAndEmitNotification({
+            req,
+            recipientId,
+            senderId: me._id,
+            type: "new_message",
+            message: `${me.username}: ${lastMessagePreview}`,
+            chatId,
+          })
+        )
+      );
     }
 
     return res.status(200).json({
       success: true,
-      message,
+      message: messageForRealTime,
     });
   } catch (error) {
     console.error("Send message error:", error);
@@ -1372,4 +1493,137 @@ export async function deleteChat(req, res, next) {
     success: true,
     message: "chat deleted successfully",
   });
+}
+
+export async function reactToMessage(req, res, next) {
+  try {
+    const { messageId } = req.params;
+    const { emoji } = req.body || {};
+
+    if (!emoji) {
+      return next(new customError("Emoji is required", 400));
+    }
+
+    const message = await Message.findById(messageId);
+    if (!message) {
+      return next(new customError("Message not found", 404));
+    }
+
+    const chat = await Chat.findById(message.chat).select("members");
+    if (!chat || !chat.members.some((m) => areIdsEqual(m, req.user))) {
+      return next(new customError("Not authorized to react to this message", 403));
+    }
+
+    const existingIdx = message.reactions.findIndex((r) =>
+      areIdsEqual(r.userId, req.user)
+    );
+
+    if (existingIdx !== -1) {
+      if (message.reactions[existingIdx].emoji === emoji) {
+        message.reactions.splice(existingIdx, 1);
+      } else {
+        message.reactions[existingIdx].emoji = emoji;
+      }
+    } else {
+      message.reactions.push({ emoji, userId: req.user });
+    }
+
+    await message.save();
+
+    emitEvent(req, MESSAGE_REACTION, chat.members, {
+      messageId: message._id,
+      chatId: message.chat,
+      reactions: message.reactions,
+    });
+
+    if (!areIdsEqual(message.sender, req.user)) {
+      const reactor = await User.findById(req.user).select("username").lean();
+      await createAndEmitNotification({
+        req,
+        recipientId: message.sender,
+        senderId: req.user,
+        type: "message_reaction",
+        message: `${reactor?.username || "Someone"} reacted ${emoji} to your message`,
+        chatId: message.chat,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      reactions: message.reactions,
+    });
+  } catch (error) {
+    console.error("React to message error:", error);
+    return next(error);
+  }
+}
+
+export async function editMessage(req, res, next) {
+  try {
+    const { messageId } = req.params;
+    const { text = "" } = req.body || {};
+
+    if (!text.trim()) {
+      return next(new customError("Message text cannot be empty", 400));
+    }
+
+    const message = await Message.findById(messageId);
+    if (!message) {
+      return next(new customError("Message not found", 404));
+    }
+
+    if (!areIdsEqual(message.sender, req.user)) {
+      return next(new customError("You can only edit your own messages", 403));
+    }
+
+    if (message.textDeletedForEveryone) {
+      return next(new customError("Cannot edit a deleted message", 400));
+    }
+
+    const tenMinutesMs = 10 * 60 * 1000;
+    if (Date.now() - new Date(message.createdAt).getTime() > tenMinutesMs) {
+      return next(
+        new customError("Messages can only be edited within 10 minutes", 400)
+      );
+    }
+
+    message.text = text.trim();
+    message.isEdited = true;
+    message.editedAt = new Date();
+    await message.save();
+
+    const chat = await Chat.findById(message.chat).select("members");
+    const members = chat?.members || [req.user];
+
+    await UserChat.updateMany(
+      { chatId: message.chat, "lastMessage.messageId": message._id },
+      { $set: { "lastMessage.message": message.text } }
+    );
+
+    emitEvent(req, UPDATE_LAST_MESSAGE, members, {
+      chatId: message.chat,
+      lastMessageObj: {
+        messageId: message._id,
+        message: message.text,
+      },
+    });
+
+    emitEvent(req, MESSAGE_EDITED, members, {
+      messageId: message._id,
+      chatId: message.chat,
+      text: message.text,
+      isEdited: true,
+      editedAt: message.editedAt,
+    });
+
+    return res.status(200).json({
+      success: true,
+      text: message.text,
+      isEdited: true,
+      editedAt: message.editedAt,
+    });
+  } catch (error) {
+    console.error("Edit message error:", error);
+    return next(error);
+  }
 }

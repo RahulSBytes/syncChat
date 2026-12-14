@@ -27,10 +27,107 @@ export const useApiStore = create(
       }));
     },
 
+    updateMessageReactionFromSocket: ({ messageId, reactions }) => {
+      set((state) => ({
+        messagesRelatedToChat: state.messagesRelatedToChat.map((msg) =>
+          msg._id === messageId ? { ...msg, reactions } : msg
+        ),
+      }));
+    },
+
+    reactToMessage: async (messageId, emoji) => {
+      const [data, error] = await apiRequest(
+        axios.post(
+          `${server}/api/v1/chats/${messageId}/react`,
+          { emoji },
+          { withCredentials: true }
+        )
+      );
+      if (error || !data?.success) return false;
+      get().updateMessageReactionFromSocket({
+        messageId,
+        reactions: data.reactions,
+      });
+      return true;
+    },
+
+    updateMessageEditFromSocket: ({ messageId, text, isEdited, editedAt }) => {
+      set((state) => ({
+        messagesRelatedToChat: state.messagesRelatedToChat.map((msg) =>
+          msg._id === messageId ? { ...msg, text, isEdited, editedAt } : msg
+        ),
+      }));
+    },
+
+    editMessage: async (messageId, text) => {
+      const [data, error] = await apiRequest(
+        axios.patch(
+          `${server}/api/v1/chats/${messageId}/edit`,
+          { text },
+          { withCredentials: true }
+        )
+      );
+      if (error || !data?.success) return { success: false, message: error };
+      get().updateMessageEditFromSocket({
+        messageId,
+        text: data.text,
+        isEdited: data.isEdited,
+        editedAt: data.editedAt,
+      });
+      return { success: true };
+    },
+
     addMessageFromSocket: (newMessage) => {
       const { messagesRelatedToChat } = get();
       if (messagesRelatedToChat.some((m) => m._id === newMessage._id)) return;
+      const optimisticIdx = messagesRelatedToChat.findIndex(
+        (m) =>
+          m.isOptimistic &&
+          String(m.sender?._id) === String(newMessage.sender?._id) &&
+          (m.text || "") === (newMessage.text || "") &&
+          (m.attachments?.length || 0) === (newMessage.attachments?.length || 0)
+      );
+      if (optimisticIdx !== -1) {
+        const updated = [...messagesRelatedToChat];
+        updated[optimisticIdx] = newMessage;
+        set({ messagesRelatedToChat: updated });
+        return;
+      }
       set({ messagesRelatedToChat: [...messagesRelatedToChat, newMessage] });
+    },
+
+    addOptimisticMessage: (tempMsg) => {
+      set((state) => ({
+        messagesRelatedToChat: [...state.messagesRelatedToChat, tempMsg],
+      }));
+    },
+
+    resolveOptimisticMessage: (tempId, realMsg) => {
+      set((state) => {
+        const alreadyHasReal =
+          realMsg?._id &&
+          state.messagesRelatedToChat.some((m) => m._id === realMsg._id);
+        if (alreadyHasReal) {
+          return {
+            messagesRelatedToChat: state.messagesRelatedToChat.filter(
+              (m) => m._id !== tempId
+            ),
+          };
+        }
+        return {
+          messagesRelatedToChat: state.messagesRelatedToChat.map((m) =>
+            m._id === tempId ? realMsg : m
+          ),
+        };
+      });
+    },
+
+    removeOptimisticMessage: (tempId) => {
+      set((state) => ({
+        messagesRelatedToChat: state.messagesRelatedToChat.filter(
+          (m) => m._id !== tempId
+        ),
+      }));
     },
 
     contacts: [],
@@ -161,7 +258,7 @@ export const useApiStore = create(
     },
 
     sendMessage: async (formData, currentSelectedChatId) => {
-      const [_, error] = await apiRequest(
+      const [data, error] = await apiRequest(
         axios.post(
           `${server}/api/v1/chats/sendMessage/${currentSelectedChatId}`,
           formData,
@@ -169,7 +266,7 @@ export const useApiStore = create(
         )
       );
 
-      return error ? false : true;
+      return error ? false : data?.message || true;
     },
 
     createGroup: async (formData) => {
@@ -212,7 +309,26 @@ export const useApiStore = create(
           withCredentials: true,
         })
       );
-      return error ? [] : data.data;
+      if (error || !data) return { requests: [], activities: [], unreadCount: 0 };
+      return {
+        requests: data.data || [],
+        activities: data.activities || [],
+        unreadCount: data.unreadCount ?? (data.data?.length || 0),
+      };
+    },
+
+    markNotificationsRead: async () => {
+      const [_, error] = await apiRequest(
+        axios.patch(`${server}/api/v1/users/notifications/read`, {}, { withCredentials: true })
+      );
+      return !error;
+    },
+
+    clearNotifications: async () => {
+      const [_, error] = await apiRequest(
+        axios.delete(`${server}/api/v1/users/notifications/clear`, { withCredentials: true })
+      );
+      return !error;
     },
 
     handleFriendRequest: async (requestId, accept) => {

@@ -131,6 +131,10 @@ function modifyMessage(messages, userId) {
       status: msg.status,
       deliveredTo: msg.deliveredTo,
       readBy: msg.readBy,
+      reactions: msg.reactions || [],
+      isEdited: msg.isEdited || false,
+      editedAt: msg.editedAt || null,
+      storyReply: msg.storyReply || null,
       // keep flags intact !
       textDeletedForEveryone: msg.textDeletedForEveryone,
       textDeletedFor: msg.textDeletedFor,
@@ -166,6 +170,10 @@ function getLastMessagePreview(message, userId) {
 
   return false;
 }
+
+
+
+
 
 export {
   cookieOptions,

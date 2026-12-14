@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from "../../store/authStore.js";
 import moment from "moment";
 import { useChatStore } from "../../store/chatStore.js";
+import { Avatar } from "../minicomponents/Avatar.jsx";
 
 function Groupprof({ data, onlineUsers = [], unreadCount = 0 }) {
 
@@ -31,8 +32,7 @@ function Groupprof({ data, onlineUsers = [], unreadCount = 0 }) {
         <div onClick={() => contactClickHandler(_id)} className={`flex gap-2 items-center p-2 pl-2 justify-between hover:bg-surface dark:hover:bg-surface-dark cursor-pointer ${currentSelectedChatId === _id && 'bg-surface dark:bg-surface-dark'}`}>
             <div className="flex gap-2 flex-1 items-center ">
                 <div className='relative'>
-                    <img src={groupChat ? avatar?.url || '../../../image.png' : otherUser?.avatar?.url}
-                        className=" w-10 h-10  rounded-full object-cover" />
+                    <Avatar user={groupChat ? { avatar, username: name } : otherUser} />
                     {!groupChat && onlineUsers.includes(otherUser._id) && <Dot className='absolute right-5 bottom-5' size={30} strokeWidth={3} color='#5dbb63' />}
                     {groupChat && <span className='absolute right-0 top-6 rounded-full w-4 h-4 text-sm text-primary flex justify-center items-center bg-[#B1B1B1]'>#</span>}
                 </div>

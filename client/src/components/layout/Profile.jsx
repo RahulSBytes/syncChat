@@ -1,10 +1,10 @@
 import { ArrowUpRight, ChevronRight, Clapperboard,  FileMinus, Headphones, Image, PencilLine, Play } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore.js';
 import { useChatStore } from '../../store/chatStore.js';
-import { useMemo, useState } from 'react'
-import ShowProfileAttachmentList from '../minicomponents/ShowProfileAttachmentList.jsx';
+import { useEffect, useMemo, useState } from 'react'
 import { useApiStore } from '../../store/apiStore.js';
 import ViewMembers from '../ViewMembers.jsx';
+import ShowProfileAttachmentList from '../minicomponents/ShowProfileAttachmentList.jsx';
 import { getSocket } from '../../context/SocketContext.jsx';
 import { server } from '../../constants/config.js';
 import axios from 'axios';
@@ -43,10 +43,19 @@ function Details({ mobileStyle }) {
         return groups;
     }, [messagesRelatedToChat]);
 
-    const [isViewMembersClicked, setIsViewMembersClicked] = useState(false)
+    const [activeSubView, setActiveSubView] = useState('overview'); // 'overview' | 'members' | { type: 'files', label, key }
 
-    // Use an object to track which file types are expanded
-    const [expandedFileTypes, setExpandedFileTypes] = useState({});
+    useEffect(() => {
+        setActiveSubView('overview');
+    }, [currentSelectedChatId]);
+
+    const openMembersModal = () => {
+        setActiveSubView('members');
+    };
+
+    const openAttachmentModal = (el) => {
+        setActiveSubView({ type: 'files', label: el.label, key: el.key });
+    };
 
 
     const filesObject = [
@@ -156,10 +165,26 @@ function Details({ mobileStyle }) {
 
     const openOwnerShipTransferWindow = selectedChatInfo.groupChat && (selectedChatInfo.creator._id == user._id) && grpOwnerWin
 
+    const activeFilesGroup =
+        typeof activeSubView === 'object' && activeSubView?.type === 'files'
+            ? filesObject.find((f) => f.key === activeSubView.key)
+            : null;
+
     return (
-        <aside className={`lg:flex bg-base dark:bg-base-dark flex-col px-6 py-8 min-h-0 overflow-hidden ${mobileStyle} flex-1 overflow-y-scroll scrollbar-thin scrollbar-track-transparent scrollbar-thumb-[#444]`}>
-            {isViewMembersClicked && <ViewMembers selectedChatInfo={selectedChatInfo} setIsViewMembersClicked={setIsViewMembersClicked} />}
+        <aside className={`lg:flex bg-base dark:bg-base-dark flex-col w-full h-full px-5 py-8 min-h-0 ${mobileStyle || ''} flex-1 overflow-y-auto scrollbar-thin`}>
             {openOwnerShipTransferWindow && <TransferGroupOwnershipWin handleOwnerChange={handleOwnerChange} selectedChatInfo={selectedChatInfo} setGrpOwnerWin={setGrpOwnerWin} />}
+            {activeSubView === 'members' ? (
+                <ViewMembers
+                    selectedChatInfo={selectedChatInfo}
+                    setIsViewMembersClicked={() => setActiveSubView('overview')}
+                />
+            ) : activeFilesGroup ? (
+                <ShowProfileAttachmentList
+                    files={activeFilesGroup.files}
+                    title={activeFilesGroup.label}
+                    onClose={() => setActiveSubView('overview')}
+                />
+            ) : (
             <div className="flex flex-col min-h-0 flex-1">
 
                 {/* ---------for group chat------------ */}
@@ -168,14 +193,14 @@ function Details({ mobileStyle }) {
                         <div className='w-full flex flex-col items-center flex-shrink-0'>
                             <div className='relative'>
                             <img
-                                className="h-20 w-20 rounded-full object-cover border"
-                                src={selectedChatInfo.avatar?.url || '../../../public/image.png'}
+                                className="h-20 w-20 rounded-full object-cover border border-zinc-300 dark:border-zinc-700"
+                                src={selectedChatInfo.avatar?.url || '/image.png'}
                                 alt="Group avatar"
                             /> 
                   <span className=' absolute right-1 bottom-0 rounded-full w-5 h-5 font-semibold text-primary flex justify-center items-center bg-[#B1B1B1]'>#</span>
                             </div>
                             <h4 className='font-semibold text-lg mt-2 text-primary dark:text-primary-dark'>{selectedChatInfo.name}</h4>
-                            <p className='cursor-pointer text-center text-sm font-handwriting flex gap-1 items-center text-secondary dark:text-secondary-dark' onClick={() => setIsViewMembersClicked(prev => !prev)}>{selectedChatInfo.members.length} members <PencilLine size={14} /></p>
+                            <p className='cursor-pointer text-center text-sm font-handwriting flex gap-1 items-center text-secondary dark:text-secondary-dark' onClick={openMembersModal}>{selectedChatInfo.members.length} members <PencilLine size={14} /></p>
                             <p className='text-center text-xs font-handwriting line-clamp-2 text-muted dark:text-muted-dark'>{selectedChatInfo.description}</p>
                         </div>
                     </div>
@@ -184,13 +209,13 @@ function Details({ mobileStyle }) {
                     info && (
                         <div className=' w-full flex flex-col items-center py-4 gap-1 flex-shrink-0'>
                             <img
-                                src={info.avatar?.url || '../../../public/image.png'}
-                                className='h-14 w-14 rounded-full object-cover border border-[#323232]'
+                                src={info.avatar?.url || '/image.png'}
+                                className='h-14 w-14 rounded-full object-cover border border-zinc-300 dark:border-[#323232]'
                                 alt={`${info.fullName} avatar`}
                             />
                             <h4 className='font-semibold text-lg text-primary dark:text-primary-dark'>{info.fullName}</h4>
                             <p className='text-center text-sm font-handwriting text-secondary dark:text-secondary-dark'>@{info.username}</p>
-                            <p className='text-center font-handwriting text-xs text-zinc-300'>{info.bio}</p>
+                            <p className='text-center font-handwriting text-xs text-muted dark:text-muted-dark'>{info.bio}</p>
                         </div>
                     )
                 )}
@@ -202,7 +227,7 @@ function Details({ mobileStyle }) {
                             {filesObject.map((el) => (
                                 <div key={el.key}>
                                     <div
-                                        onClick={() => toggleFileType(el.key)}
+                                        onClick={() => openAttachmentModal(el)}
                                         className='flex justify-between hover:bg-surface dark:hover:bg-surface-dark cursor-pointer items-center p-1 py-2 pr-3'
                                     >
                                         <div className='flex gap-1 items-center text-sm'>
@@ -214,13 +239,6 @@ function Details({ mobileStyle }) {
                                         </div>
                                         <ChevronRight size={21} className='text-accent' />
                                     </div>
-
-                                    {expandedFileTypes[el.key] && (
-                                        <ShowProfileAttachmentList
-                                            files={el.files}
-                                            onClose={() => closeAttachmentList(el.key)}
-                                        />
-                                    )}
                                 </div>
                             ))}
                         </div>
@@ -234,6 +252,7 @@ function Details({ mobileStyle }) {
                     </div>
                 </div>
             </div>
+            )}
             {/* <hr /> */}
 
         </aside>

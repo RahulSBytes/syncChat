@@ -7,16 +7,36 @@ import FindDialog from "../FindDialog.jsx";
 import Notification from "../Notification.jsx";
 import { Outlet, useParams } from "react-router-dom";
 // import { useChatStore } from "../../store/chatStore.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useSocketEvents from "../../hooks/useSocketEvents.js";
 import { getSocket } from "../../context/SocketContext.jsx";
-import { ONLINE_USERS } from "../../constants/events.js";
+import { GET_ONLINE_USERS, ONLINE_USERS } from "../../constants/events.js";
 import { useAuthStore } from "../../store/authStore.js";
+import { useChatStore } from "../../store/chatStore.js";
+import { useApiStore } from "../../store/apiStore.js";
+import ViewMembers from "../ViewMembers.jsx";
+import ShowProfileAttachmentList from "../minicomponents/ShowProfileAttachmentList.jsx";
+import AddStoryModal from "../stories/AddStoryModal.jsx";
+import StoryViewerModal from "../stories/StoryViewerModal.jsx";
 
 export default function MobileAppLayout() {
   const user = useAuthStore((state) => state.user);
-  const { isNewGroupClicked, isSearchPeopleClicked, isNotificationClicked } = useUIStore();
-  // const currentSelectedChatId = useChatStore((state) => state.currentSelectedChatId);
+  const {
+    isNewGroupClicked,
+    isSearchPeopleClicked,
+    isNotificationClicked,
+    isViewMembersOpen,
+    setIsViewMembersOpen,
+    activeAttachmentModal,
+    setActiveAttachmentModal,
+    isAddStoryOpen,
+    setIsAddStoryOpen,
+    activeStoryGroupIndex,
+    setActiveStoryGroupIndex,
+  } = useUIStore();
+  const currentSelectedChatId = useChatStore((state) => state.currentSelectedChatId);
+  const contacts = useApiStore((state) => state.contacts);
+  const selectedChatInfo = contacts.find((c) => c._id === currentSelectedChatId);
   const socket = getSocket();
 
   const { id: chatId } = useParams();
@@ -31,11 +51,30 @@ export default function MobileAppLayout() {
     }
   });
 
+  useEffect(() => {
+    if (!socket) return;
+    const requestOnlineUsers = () => socket.emit(GET_ONLINE_USERS);
+    if (socket.connected) requestOnlineUsers();
+    socket.on("connect", requestOnlineUsers);
+    return () => {
+      socket.off("connect", requestOnlineUsers);
+    };
+  }, [socket]);
+
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       {isNewGroupClicked && <CreateGroupForm />}
       {isSearchPeopleClicked && <FindDialog />}
       {isNotificationClicked && <Notification />}
+      {isAddStoryOpen && (
+        <AddStoryModal onClose={() => setIsAddStoryOpen(false)} />
+      )}
+      {activeStoryGroupIndex !== null && (
+        <StoryViewerModal
+          initialGroupIndex={activeStoryGroupIndex}
+          onClose={() => setActiveStoryGroupIndex(null)}
+        />
+      )}
 
       {!chatId && (
         <div className="">

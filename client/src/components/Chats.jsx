@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import EmojiPicker from 'emoji-picker-react';
-import { ArrowLeft, Bubbles, Check, Clapperboard, Dot, DotIcon, Ellipsis, FileAudio, FileAudio2, FilePlay, FileText, Image, Paperclip, Send, SmilePlus, X } from 'lucide-react'
+import { ArrowLeft, Bubbles, Check, Clapperboard, Dot, DotIcon, Ellipsis, FileAudio, FileAudio2, FilePlay, FileText, Image, Paperclip, Play, Send, SmilePlus, X } from 'lucide-react'
 import { useChatStore } from '../store/chatStore.js';
 import moment from 'moment'
 import { useAuthStore } from '../store/authStore.js';
@@ -19,9 +19,31 @@ import { server } from '../constants/config.js';
 import MessageStatus from './minicomponents/MessageStatus.jsx';
 import { useAutoMarkRead } from '../hooks/useAutoMarkRead.js';
 import { useAutoMarkDelivered } from '../hooks/useAutoMarkDelivered.js';
+import usePreferencesStore from '../store/usePreferencesStore.js';
+
+function playTickSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(680, ctx.currentTime);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.04);
+  } catch {
+    // Ignore audio context errors if blocked
+  }
+}
 
 function Chats() {
   const { onlineUsers } = useOutletContext();
+  const preferences = usePreferencesStore((state) => state.preferences);
 
   // All state/hooks at the top (always called)
   const [sending, setSending] = useState(false);
@@ -29,7 +51,28 @@ function Chats() {
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const selectedFilePreviews = useMemo(
+    () =>
+      selectedFiles.map((file) =>
+        file.type.startsWith('image/') || file.type.startsWith('video/')
+          ? URL.createObjectURL(file)
+          : null
+      ),
+    [selectedFiles]
+  );
+
+  useEffect(() => {
+    return () => {
+      selectedFilePreviews.forEach((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    };
+  }, [selectedFilePreviews]);
   const emojiButtonRef = useRef(null);
+  const attachmentButtonRef = useRef(null);
+  const contextMenuRef = useRef(null);
+  const messagesListRef = useRef(null);
+  const shouldAutoScrollRef = useRef(true);
   const [contextMenu, setContextMenu] = useState({
     visible: false,
     messageId: null,
@@ -37,6 +80,7 @@ function Chats() {
     y: 0,
     data: null
   });
+  const [editingMessage, setEditingMessage] = useState({ messageId: null, text: '' });
   const [typingUsers, setTypingUsers] = useState(new Map());
 
   const emojiRef = useRef(null);
@@ -54,6 +98,11 @@ function Chats() {
     fetchMessages,
     addMessageFromSocket,
     sendMessage,
+    reactToMessage,
+    editMessage,
+    addOptimisticMessage,
+    resolveOptimisticMessage,
+    removeOptimisticMessage,
     messagesRelatedToChat,
     updateMessageDeletionFromSocket,
     updateContactsList,
@@ -78,10 +127,20 @@ function Chats() {
     chatInfo?.members || []
   );
 
+  useEffect(() => {
+    setTypingUsers(new Map());
+  }, [currentSelectedChatId]);
+
   // All useEffect hooks (always called)
   useEffect(() => {
     function handleClickOutside(e) {
       // Exclude button from "outside" check
+      if (
+        contextMenu.visible &&
+        !e.target.closest('#custom-context-menu')
+      ) {
+        setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
+      }
       if (
         isEmojiOpen &&
         emojiRef.current &&
@@ -91,10 +150,19 @@ function Chats() {
       ) {
         setIsEmojiOpen(false);
       }
+      if (
+        isAttachmentOpen &&
+        attachmentRef.current &&
+        !attachmentRef.current.contains(e.target) &&
+        attachmentButtonRef.current &&
+        !attachmentButtonRef.current.contains(e.target)
+      ) {
+        setIsAttachmentOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isEmojiOpen, isAttachmentOpen]);
+  }, [isEmojiOpen, isAttachmentOpen, contextMenu.visible]);
 
   useEffect(() => {
     if (!currentSelectedChatId) return;
@@ -105,12 +173,56 @@ function Chats() {
   }, [currentSelectedChatId]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
-  }, [messagesRelatedToChat]);
+    const container = chatContainerRef.current;
+    const listEl = messagesListRef.current;
+    if (!container || !listEl) return;
+
+    const scrollToBottom = (behavior = 'smooth') => {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior,
+      });
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (shouldAutoScrollRef.current) {
+        scrollToBottom('smooth');
+      }
+    });
+
+    const onMediaLoad = () => {
+      if (shouldAutoScrollRef.current) {
+        scrollToBottom('smooth');
+      }
+    };
+
+    observer.observe(listEl);
+    container.addEventListener('load', onMediaLoad, true);
+    return () => {
+      observer.disconnect();
+      container.removeEventListener('load', onMediaLoad, true);
+    };
+  }, [currentSelectedChatId, messagesRelatedToChat.length > 0]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
-  }, []);
+    shouldAutoScrollRef.current = true;
+    const id = requestAnimationFrame(() => {
+      if (chatContainerRef.current) {
+        chatContainerRef.current.scrollTo({
+          top: chatContainerRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [messagesRelatedToChat.length, typingUsers.size]);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [currentSelectedChatId]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -118,16 +230,27 @@ function Chats() {
         setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
       }
     };
+    const handleWheel = (e) => {
+      const c = chatContainerRef.current;
+      if (!c) return;
+      if (e.deltaY < 0) {
+        shouldAutoScrollRef.current = false;
+      } else if (c.scrollHeight - c.scrollTop - c.clientHeight < 60) {
+        shouldAutoScrollRef.current = true;
+      }
+    };
     const el = chatContainerRef.current;
-    if (el) el.addEventListener("scroll", handleScroll);
-    return () => el && el.removeEventListener("scroll", handleScroll);
+    if (el) {
+      el.addEventListener("scroll", handleScroll);
+      el.addEventListener("wheel", handleWheel, { passive: true });
+    }
+    return () => {
+      if (el) {
+        el.removeEventListener("scroll", handleScroll);
+        el.removeEventListener("wheel", handleWheel);
+      }
+    };
   }, [contextMenu.visible]);
-
-  useEffect(() => {
-    const closeMenu = () => setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
-    document.addEventListener("click", closeMenu);
-    return () => document.removeEventListener("click", closeMenu);
-  }, []);
 
 
 
@@ -202,6 +325,16 @@ function Chats() {
         setTypingUsers(prev => new Map(prev).set(userId, username));
       }
     },
+    [NEW_MESSAGE]: (data) => {
+      if (data?.chat === currentSelectedChatId && data?.sender?._id) {
+        setTypingUsers(prev => {
+          if (!prev.has(data.sender._id)) return prev;
+          const m = new Map(prev);
+          m.delete(data.sender._id);
+          return m;
+        });
+      }
+    },
     [CHAT_CLEARED]: async ({ chatId }) => {
       if (chatId == currentSelectedChatId) {
         await fetchMessages(chatId); // learnnnnnnnnning *_*
@@ -227,7 +360,6 @@ function Chats() {
     return <div>Loading...</div>;
   }
 
-  // Now safe to destructure (chatInfo is guaranteed to exist)
   let { _id: otherUserId, fullName, avatar } = chatInfo.members.find((el) => el._id != user._id) || {};
   if (chatInfo.groupChat) fullName = chatInfo.name;
 
@@ -248,19 +380,81 @@ function Chats() {
       toast.error("Something is missing");
       return;
     }
-    setSending(true);
+
+    stopTyping();
+    setMsg('');
     setSelectedFiles([]);
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const localUrls = [];
+    const optimisticAttachments = (attachment || []).map((file, idx) => {
+      const url = URL.createObjectURL(file);
+      localUrls.push(url);
+      const fileType = file.type.startsWith('image/')
+        ? 'image'
+        : file.type.startsWith('video/')
+        ? 'video'
+        : file.type.startsWith('audio/')
+        ? 'audio'
+        : 'raw';
+      return {
+        public_id: `${tempId}-${idx}`,
+        url,
+        fileType,
+        fileSize: file.size,
+        filename: file.name,
+        deletedFor: [],
+        deletedForEveryone: false,
+      };
+    });
+
+    shouldAutoScrollRef.current = true;
+    addOptimisticMessage({
+      _id: tempId,
+      chat: currentSelectedChatId,
+      sender: {
+        _id: user._id,
+        username: user.username,
+        fullName: user.fullName,
+        avatar: user.avatar,
+      },
+      text: text.trim(),
+      attachments: optimisticAttachments,
+      createdAt: new Date().toISOString(),
+      status: 'sent',
+      reactions: [],
+      isOptimistic: true,
+      isUploading: optimisticAttachments.length > 0,
+    });
+
+    if (preferences?.tickSound !== false) {
+      playTickSound();
+    }
+
+    requestAnimationFrame(() => {
+      if (chatContainerRef.current) {
+        chatContainerRef.current.scrollTo({
+          top: chatContainerRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
+      }
+    });
+
     const formData = new FormData();
     formData.append('text', text);
     if (attachment && attachment.length > 0) {
       attachment.forEach((file) => formData.append("files", file));
     }
-    const success = await sendMessage(formData, currentSelectedChatId);
-    if (!success) {
+
+    const result = await sendMessage(formData, currentSelectedChatId);
+    localUrls.forEach((u) => URL.revokeObjectURL(u));
+
+    if (!result) {
+      removeOptimisticMessage(tempId);
       toast.error("error sending message");
-      setSelectedFiles(attachment);
-    } else setMsg('');
-    setSending(false);
+    } else if (typeof result === 'object' && result._id) {
+      resolveOptimisticMessage(tempId, result);
+    }
   }
 
   const removeSelectedFile = (index) => {
@@ -303,22 +497,42 @@ function Chats() {
     value.length > 0 ? startTyping() : stopTyping();
   }
 
+  useEffect(() => {
+    if (!contextMenu.visible || !contextMenuRef.current) return;
+    const el = contextMenuRef.current;
+
+    const adjustPosition = () => {
+      const rect = el.getBoundingClientRect();
+      const maxX = Math.max(12, window.innerWidth - rect.width - 12);
+      const maxY = Math.max(12, window.innerHeight - rect.height - 12);
+      const clampedX = Math.max(12, Math.min(contextMenu.x, maxX));
+      const clampedY = Math.max(12, Math.min(contextMenu.y, maxY));
+      if (clampedX !== contextMenu.x || clampedY !== contextMenu.y) {
+        setContextMenu((prev) => ({ ...prev, x: clampedX, y: clampedY }));
+      }
+    };
+
+    adjustPosition();
+    const observer = new ResizeObserver(adjustPosition);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [contextMenu.visible, contextMenu.x, contextMenu.y]);
+
   const handleContextMenu = (messageId, data, e) => {
     e.preventDefault();
-    const menuWidth = 200;
-    const menuHeight = 150;
-
-    let x = e.clientX;
-    let y = e.clientY;
+    const menuWidth = Math.min(280, window.innerWidth - 24);
+    const menuHeight = 190;
 
     const { innerWidth, innerHeight } = window;
-    if (x + menuWidth > innerWidth) x = innerWidth - menuWidth - 10;
-    if (y + menuHeight > innerHeight) y = innerHeight - menuHeight - 10;
+    const x = Math.max(12, Math.min(e.clientX, innerWidth - menuWidth - 12));
+    const y = Math.max(12, Math.min(e.clientY, innerHeight - menuHeight - 12));
 
     setContextMenu({ visible: true, messageId, x, y, data });
   };
 
   function onEmojiSelect({ emoji }) {
+
+    console.log("emoji :: ",emoji)
     setMsg(prev => prev + emoji)
   }
 
@@ -330,7 +544,6 @@ function Chats() {
 
   return (
     <div className="flex-1 min-w-0 h-full flex flex-col relative ">
-      {/* HEADER */}
       <div className='sticky bg-surface dark:bg-surface-dark top-0 z-10 flex justify-between items-center p-3 border-b border-placeholder-txt/30'>
         <div className='flex items-center w-full '>
           <button onClick={() => navigate('/')} className="mr-2 text-white hover:bg-gray-700 rounded md:hidden">
@@ -338,7 +551,6 @@ function Chats() {
           </button>
 
           <img src={chatInfo.groupChat ? chatInfo.avatar.url || '../../public/image.png' : avatar.url || '../../public/unknown.jpg'} className='h-10 w-10 rounded-full mr-2 ' />
-          {/* )} */}
           <div className='flex flex-col'>
             <span className='font-semibold text-lg text-primary dark:text-primary-dark'>{chatInfo.name || fullName}</span>
             {chatInfo.groupChat ? (
@@ -362,12 +574,16 @@ function Chats() {
           <div className="drawer-content">
             <label htmlFor="my-drawer-5" className="drawer-button"><Ellipsis /></label>
           </div>
-          <div className="drawer-side">
+          <div className="drawer-side z-40">
             <label htmlFor="my-drawer-5" aria-label="close sidebar" className="drawer-overlay"></label>
-            <ul className="menu bg-base-200 min-h-full w-80 p-4">
-              <label htmlFor="my-drawer-5" className="drawer-button"><X /></label>
+            <div className="bg-base dark:bg-base-dark min-h-full h-full w-80 flex flex-col">
+              <div className="flex justify-end px-4 pt-4">
+                <label htmlFor="my-drawer-5" className="drawer-button cursor-pointer text-primary dark:text-primary-dark">
+                  <X size={20} />
+                </label>
+              </div>
               <Profile />
-            </ul>
+            </div>
           </div>
         </div>
 
@@ -377,12 +593,12 @@ function Chats() {
 
 
       {/* MESSAGES SECTION */}
-      <div ref={chatContainerRef} className='overflow-y-auto bg-surface dark:bg-surface-dark scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 scrollbar-track-transparent px-6 py-4 h-full flex flex-col'>
+      <div ref={chatContainerRef} className='overflow-y-auto bg-surface dark:bg-surface-dark scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 scrollbar-track-transparent px-6 py-4 flex-1 min-h-0 flex flex-col'>
 
         {messagesRelatedToChat.length > 0 ? (
-          <div className="flex flex-col gap-2">
+          <div ref={messagesListRef} className="flex flex-col gap-2">
             {messagesRelatedToChat.map((msg, index) => {
-              const { _id, sender, attachments, text, textDeletedFor = [], textDeletedForEveryone = false, createdAt, status = '' } = msg;
+              const { _id, sender, attachments = [], text = '', textDeletedFor = [], textDeletedForEveryone = false, createdAt, status = '', reactions = [], isEdited = false, storyReply = null } = msg;
 
               if (textDeletedFor.includes(user._id) && attachments.every((el) => el.deletedFor.includes(user._id))) return null;
 
@@ -391,7 +607,7 @@ function Chats() {
               const isDateTransition = msgDate !== prevMsgDate;
 
               return (
-                <div key={_id} >
+                <div key={_id} className="animate-message-in">
                   {isDateTransition && (
                     <div className="text-center text-xs my-2 text-zinc-400">
                       {moment(createdAt).calendar(null, {
@@ -408,46 +624,189 @@ function Chats() {
                     <div className={`w-full rounded-t-lg flex gap-1 flex-col min-w-0 ${sender._id === user._id ? 'items-end' : 'items-start'}`}>
 
                       {attachments.length > 0 && (
-                        <label htmlFor="attachment" className="flex justify-end max-w-[60%]">
+                        <div className="relative flex justify-end max-w-[60%]">
                           <AttachmentGrid attachments={attachments} handleContextMenu={handleContextMenu} userId={user._id} _id={_id} />
-                          <input type="text" id="attachment" className="hidden" />
-                        </label>
-                      )}
-                      {(text.length > 0 || textDeletedForEveryone) && (
-                        <div
-
-                        >
-                          {textDeletedForEveryone ? (
-                            <span className="text-xs italic text-zinc-500 bg-[#2d2d2d] py-1 px-2 rounded">this message was deleted</span>
-                          ) : (
-                            <span className={`whitespace-pre-wrap text-message-text  break-words max-w-[70%] py-[6px] px-3  font-sans ${sender._id === user._id
-                              ? ' bg-message-sent-bg '
-                              : 'bg-me bg-message-received-bg'
-                              }`}
-                              onContextMenu={(e) => handleContextMenu(_id, { type: 'text', text }, e)} >{text}</span>
+                          {msg.isUploading && (
+                            <div className="absolute inset-0 bg-black/45 rounded-lg flex flex-col items-center justify-center gap-1.5 backdrop-blur-[1px]">
+                              <span className="loading loading-spinner loading-md text-white"></span>
+                              <span className="text-[11px] font-medium text-white">Sending...</span>
+                            </div>
                           )}
                         </div>
                       )}
-                      <span className="text-[10px] text-zinc-400 flex items-center">
-                        {moment(createdAt).format('hh:mm a')}
+                      {(text.length > 0 || textDeletedForEveryone) && (
+                        <div className="max-w-[70%]">
+                          {textDeletedForEveryone ? (
+                            <span className="text-xs italic text-zinc-500 bg-[#2d2d2d] py-1 px-2 rounded">this message was deleted</span>
+                          ) : editingMessage.messageId === _id ? (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!editingMessage.text.trim()) return toast.error("Message cannot be empty");
+                                const res = await editMessage(_id, editingMessage.text);
+                                if (!res.success) return toast.error(res.message || "Failed to edit message");
+                                setEditingMessage({ messageId: null, text: '' });
+                                toast.success("Message edited");
+                              }}
+                              className="flex items-center gap-1.5 bg-surface dark:bg-zinc-800 border border-[#248F60] rounded-lg px-2.5 py-1.5"
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editingMessage.text}
+                                onChange={(e) => setEditingMessage((prev) => ({ ...prev, text: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') setEditingMessage({ messageId: null, text: '' });
+                                }}
+                                className="bg-transparent text-sm text-primary dark:text-white outline-none min-w-[160px]"
+                              />
+                              <button type="submit" className="text-xs px-2 py-0.5 rounded bg-[#248F60] text-white cursor-pointer">Save</button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingMessage({ messageId: null, text: '' })}
+                                className="text-xs px-1.5 py-0.5 rounded bg-zinc-500/30 text-secondary dark:text-zinc-300 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          ) : (
+                            <div
+                              onContextMenu={(e) => handleContextMenu(_id, { type: 'text', text }, e)}
+                              className={`whitespace-pre-wrap text-message-text break-words py-[6px] px-3 font-sans ${
+                                preferences?.appearance?.fontSize === 'small'
+                                  ? 'text-xs'
+                                  : preferences?.appearance?.fontSize === 'large'
+                                  ? 'text-base'
+                                  : 'text-sm'
+                              } ${
+                                preferences?.messageBubbleStyle === 'sharp'
+                                  ? 'rounded-none'
+                                  : preferences?.messageBubbleStyle === 'minimal'
+                                  ? 'rounded-2xl border border-zinc-600/30'
+                                  : 'rounded-lg'
+                              } ${sender._id === user._id
+                                ? ' bg-message-sent-bg '
+                                : 'bg-me bg-message-received-bg'
+                                }`}
+                            >
+                              {storyReply && (
+                                <div className="flex items-center justify-between gap-2.5 mb-1.5 p-2 rounded-md bg-black/20 border-l-2 border-[#248F60]">
+                                  <div className="min-w-0 flex-1">
+                                    <span className="block text-[10px] font-semibold text-[#5dbb63]">
+                                      Story
+                                    </span>
+                                    <p className="text-xs text-white/80 truncate">
+                                      {storyReply.text || (storyReply.mediaType === 'video' ? 'Video story' : 'Photo story')}
+                                    </p>
+                                  </div>
+                                  {storyReply.mediaUrl ? (
+                                    storyReply.mediaType === 'video' ? (
+                                      <video
+                                        src={storyReply.mediaUrl}
+                                        className="w-10 h-10 rounded object-cover flex-shrink-0"
+                                      />
+                                    ) : (
+                                      <img
+                                        src={storyReply.mediaUrl}
+                                        alt="Story preview"
+                                        className="w-10 h-10 rounded object-cover flex-shrink-0"
+                                      />
+                                    )
+                                  ) : (
+                                    <div
+                                      style={{ backgroundColor: storyReply.bgColor || '#248f60' }}
+                                      className="w-10 h-10 rounded flex items-center justify-center text-[9px] text-white font-medium p-1 overflow-hidden flex-shrink-0 text-center leading-tight"
+                                    >
+                                      {storyReply.text?.slice(0, 12) || 'Story'}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              <span>{text}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {reactions.length > 0 && !textDeletedForEveryone && (
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          {Object.entries(
+                            reactions.reduce((acc, r) => {
+                              if (!acc[r.emoji]) acc[r.emoji] = [];
+                              acc[r.emoji].push(r.userId);
+                              return acc;
+                            }, {})
+                          ).map(([emoji, userIds]) => {
+                            const reactedByMe = userIds.some((id) => String(id) === String(user._id));
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => reactToMessage(_id, emoji)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition cursor-pointer ${
+                                  reactedByMe
+                                    ? 'bg-[#248F60]/20 border-[#248F60] text-primary dark:text-white'
+                                    : 'bg-surface dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-secondary dark:text-zinc-300'
+                                }`}
+                              >
+                                <span>{emoji}</span>
+                                <span>{userIds.length}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <span className="text-[10px] text-zinc-400 flex items-center gap-1">
+                        {isEdited && !textDeletedForEveryone && (
+                          <span className="italic text-zinc-400">edited ·</span>
+                        )}
+                        {moment(createdAt).format(preferences?.timeFormat === '24h' ? 'HH:mm' : 'hh:mm a')}
 
                         {sender._id === user._id && <> <DotIcon size={12} absoluteStrokeWidth /> <MessageStatus status={status} /> </>} </span>
 
                       {contextMenu.visible && contextMenu.messageId === _id && (
-                        <div id="custom-context-menu" className="fixed z-50 bg-[#2a2a2a] text-white rounded-md shadow-lg"
-                          style={{ top: contextMenu.y, left: contextMenu.x }}>
-                          <div className="flex overflow-x-auto gap-1 p-2 border-b border-gray-700 max-w-[250px] scrollbar-thin scrollbar-thumb-[#444]">
-                            {["👍", "❤️", "😂", "😮", "😢", "🔥", "👏", "🙏"].map(emoji => (
-                              <span key={emoji} className="cursor-pointer text-xl hover:scale-110"
-                                onClick={() => {
-                                  setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
-                                }}>
-                                {emoji}
-                              </span>
-                            ))}
+                        <div
+                          ref={contextMenuRef}
+                          id="custom-context-menu"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          className="fixed z-50 w-max max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)] overflow-y-auto bg-surface dark:bg-[#2a2a2a] text-primary dark:text-white border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl"
+                          style={{ top: contextMenu.y, left: contextMenu.x }}
+                        >
+                          <div className="border-b border-zinc-200 dark:border-zinc-700 p-1 [&_.EmojiPickerReact]:!w-full [&_.epr-reactions]:!w-full [&_.epr-reactions]:!justify-between">
+                            <EmojiPicker
+                              reactionsDefaultOpen={true}
+                              reactions={['1f44d', '2764-fe0f', '1f602', '1f62e', '1f622', '1f64f']}
+                              height={260}
+                              previewConfig={{ showPreview: false }}
+                              style={{ '--epr-emoji-size': '20px', '--epr-reaction-emoji-size': '20px' }}
+                              theme={darkMode ? "dark" : "light"}
+                              onReactionClick={async (emojiData) => {
+                                await reactToMessage(contextMenu.messageId, emojiData.emoji);
+                                setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
+                              }}
+                              onEmojiClick={async (emojiData) => {
+                                await reactToMessage(contextMenu.messageId, emojiData.emoji);
+                                setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
+                              }}
+                            />
                           </div>
                           <div className="flex flex-col text-sm">
-                            <button className="px-4 py-2 hover:bg-[#689969] text-left"
+                            {sender._id === user._id &&
+                              !textDeletedForEveryone &&
+                              text.length > 0 &&
+                              Date.now() - new Date(createdAt).getTime() <= 10 * 60 * 1000 && (
+                                <button
+                                  className="px-4 py-2 hover:bg-[#689969] text-left cursor-pointer"
+                                  onClick={() => {
+                                    setEditingMessage({ messageId: _id, text });
+                                    setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              )}
+                            <button className="px-4 py-2 hover:bg-[#689969] text-left cursor-pointer"
                               onClick={() => {
                                 handleDeleteMessage(contextMenu.messageId, contextMenu.data, false);
                                 setContextMenu({ visible: false, messageId: null, x: 0, y: 0, data: null });
@@ -480,12 +839,17 @@ function Chats() {
           </div>
         )}
 
-        {typingUsers.has(otherUserId) && (
-          <div className="relative left-4 bottom-3 flex items-center w-full text-[#919191]">
-            <span className='m-0 p-0'>Typing</span>
+        {typingUsers.size > 0 && (
+          <div className="relative left-4 bottom-3 flex items-center gap-1 w-full text-[#919191] text-xs">
+            <span className='m-0 p-0'>
+              {chatInfo?.groupChat
+                ? `${Array.from(typingUsers.values()).join(', ')} typing`
+                : 'Typing'}
+            </span>
             <TypingIndicator />
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* INPUT SECTION */}
@@ -497,27 +861,31 @@ function Chats() {
           </div>
         )}
         <form className='flex items-center relative'>
-          <div className='p-2 rounded-full hover:bg-zinc-300 hover:dark:bg-zinc-600 cursor-pointer relative'>
-            {isAttachmentOpen && (
-              <div ref={attachmentRef} className="absolute flex flex-col items-start bottom-12 left-0 bg-zinc-300 dark:bg-zinc-600 p-2 gap-1 rounded-lg shadow-lg z-10 w-max">
-                <span onClick={() => handleFileSelect('image/*')}
-                  className='text-secondary dark:text-secondary-dark bg-zinc-200 dark:bg-zinc-500 hover:bg-zinc-400 justify-start px-3 py-2 flex text-sm  gap-2 items-center w-full rounded cursor-pointer'>
-                  <Image size={14} />Images
+          <div ref={attachmentButtonRef} className='p-2 rounded-full hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer relative transition-colors'>
+            <div
+              ref={attachmentRef}
+              className={`absolute flex flex-col items-start bottom-12 left-0 bg-surface dark:bg-[#2a2a2a] border border-zinc-200 dark:border-zinc-700 p-2 gap-1.5 rounded-xl shadow-xl z-20 w-max origin-bottom-left transition-all duration-150 ease-out ${
+                isAttachmentOpen
+                  ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 scale-95 translate-y-2 pointer-events-none'
+              }`}
+            >
+              {[
+                { label: 'Images', accept: 'image/*', Icon: Image },
+                { label: 'Videos', accept: 'video/*', Icon: FilePlay },
+                { label: 'Audio', accept: 'audio/*', Icon: FileAudio2 },
+                { label: 'Documents', accept: '*/*', Icon: FileText },
+              ].map(({ label, accept, Icon }) => (
+                <span
+                  key={label}
+                  onClick={() => handleFileSelect(accept)}
+                  className='text-primary dark:text-primary-dark bg-searchbar dark:bg-[#353535] hover:bg-zinc-200 dark:hover:bg-[#444] justify-start px-3 py-2 flex text-sm gap-2.5 items-center w-full rounded-lg cursor-pointer transition-all duration-150 hover:translate-x-1 hover:scale-[1.02] active:scale-[0.98]'
+                >
+                  <Icon size={15} className='text-accent' />
+                  {label}
                 </span>
-                <span onClick={() => handleFileSelect('video/*')}
-                  className='text-secondary dark:text-secondary-dark bg-zinc-200 dark:bg-zinc-500 hover:bg-zinc-400 justify-start px-3 py-2 flex text-sm  gap-2 items-center w-full rounded cursor-pointer'>
-                  <FilePlay size={14} />Videos
-                </span>
-                <span onClick={() => handleFileSelect('audio/*')}
-                  className='text-secondary dark:text-secondary-dark bg-zinc-200 dark:bg-zinc-500 hover:bg-zinc-400 justify-start px-3 py-2 flex text-sm  gap-2 items-center w-full rounded cursor-pointer'>
-                  <FileAudio2 size={14} />Audio
-                </span>
-                <span onClick={() => handleFileSelect('*/*')}
-                  className='text-secondary dark:text-secondary-dark bg-zinc-200 dark:bg-zinc-500 hover:bg-zinc-400 justify-start px-3 py-2 flex text-sm  gap-2 items-center w-full rounded cursor-pointer'>
-                  <FileText size={14} />Documents
-                </span>
-              </div>
-            )}
+              ))}
+            </div>
             <Paperclip onClick={() => setIsAttachmentOpen(prev => !prev)} size={18} className='text-muted dark:text-muted-dark' />
           </div>
           <span
@@ -529,34 +897,50 @@ function Chats() {
           </span>
           <div className='flex items-center flex-1 flex-col'>
             {selectedFiles.length > 0 && (
-              <div className='w-full mb-2 p-2 bg-zinc-200 dark:bg-zinc-500 rounded-lg'>
+              <div className='w-full mb-2 p-2.5 bg-searchbar dark:bg-[#2a2a2a] border border-zinc-200 dark:border-zinc-700/80 rounded-xl shadow-sm animate-message-in'>
                 <div className='flex items-center justify-between mb-2'>
                   {selectedFiles.length < 6 && (
-                    <div><span className='text-sm text-secondary dark:text-secondary-dark'>You can add {6 - selectedFiles.length} more</span></div>
+                    <div><span className='text-xs font-medium text-muted dark:text-muted-dark'>You can add {6 - selectedFiles.length} more</span></div>
                   )}
                   <button type="button" onClick={clearAllFiles}
-                    className='text-xs text-red-400 hover:text-red-300 px-1 py-[2px] rounded hover:bg-[#505050]'>
+                    className='text-xs text-red-500 dark:text-red-400 hover:bg-red-500/10 px-2 py-0.5 rounded-md transition cursor-pointer'>
                     Clear all
                   </button>
                 </div>
-                <div className='flex flex-col gap-1 max-h-32 overflow-y-scroll noScrollbar'>
+                <div className='flex flex-col gap-1.5 max-h-32 overflow-y-auto scrollbar-thin'>
 
                   {selectedFiles.map((file, index) => (
-                    <div key={`${file.name}-${index}`} className='flex items-center justify-between bg-zinc-300 dark:bg-zinc-500 px-2 py-1 rounded'>
+                    <div key={`${file.name}-${index}`} className='flex items-center justify-between bg-surface dark:bg-[#353535] border border-zinc-200/70 dark:border-zinc-700/60 px-2.5 py-1.5 rounded-lg transition-all duration-150'>
                       <div className='flex items-center flex-1 min-w-0'>
-                        <span className='mr-2'>
-                          {file.type.startsWith('image/') ? <Image className='text-accent' /> :
-                            file.type.startsWith('video/') ? <Clapperboard className='text-accent' /> :
-                              file.type.startsWith('audio/') ? <FileAudio className='text-accent' /> : <FileText className='text-accent' />}
+                        <span className='mr-2.5 flex-shrink-0'>
+                          {file.type.startsWith('image/') && selectedFilePreviews[index] ? (
+                            <img
+                              src={selectedFilePreviews[index]}
+                              alt={file.name}
+                              className="w-10 h-10 rounded-md object-cover border border-zinc-300 dark:border-zinc-600"
+                            />
+                          ) : file.type.startsWith('video/') && selectedFilePreviews[index] ? (
+                            <div className="relative w-10 h-10 rounded-md overflow-hidden border border-zinc-300 dark:border-zinc-600 bg-black">
+                              <video
+                                src={selectedFilePreviews[index]}
+                                muted
+                                preload="metadata"
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                                <Play size={14} className="text-white" />
+                              </div>
+                            </div>
+                          ) : file.type.startsWith('audio/') ? <FileAudio size={16} className='text-accent' /> : <FileText size={16} className='text-accent' />}
                         </span>
                         <div className='flex flex-col flex-1 min-w-0'>
-                          <span className='text-xs text-secondary dark:text-secondary-dark font-medium truncate'>{file.name}</span>
-                          <span className='text-[10px] text-zinc-600'>{(file.size / 1024 / 1024).toFixed(2)} MB</span>
+                          <span className='text-xs text-primary dark:text-primary-dark font-medium truncate'>{file.name}</span>
+                          <span className='text-[10px] text-muted dark:text-muted-dark'>{(file.size / 1024 / 1024).toFixed(2)} MB</span>
                         </div>
                       </div>
                       <button type="button" onClick={() => removeSelectedFile(index)}
-                        className='ml-2 p-1 hover:bg-[#606060] rounded-full text-red-500'>
-                        <X size={15} />
+                        className='ml-2 p-1 hover:bg-zinc-200 dark:hover:bg-zinc-600 rounded-full text-red-500 dark:text-red-400 transition cursor-pointer'>
+                        <X size={14} />
                       </button>
                     </div>
                   ))}
@@ -565,13 +949,15 @@ function Chats() {
             )}
             <div className='flex items-center w-full'>
               <textarea onInput={autoResize} value={msg} onChange={handleInputChange}
-                className="w-full resize-none rounded-3xl px-4 outline-none min-h-[35px] max-h-[112px] py-2 overflow-y-auto bg-searchbar dark:bg-searchbar-dark text-primary dark:text-primary-dark"
+                className="w-full resize-none rounded-3xl px-4 outline-none min-h-[35px] max-h-[112px] py-2 overflow-y-auto bg-searchbar dark:bg-searchbar-dark text-primary dark:text-primary-dark transition-all duration-150"
                 placeholder={selectedFiles.length > 0 ? `Send ${selectedFiles.length} file${selectedFiles.length !== 1 ? 's' : ''} with message...` : "Type a message..."} rows={1} />
-              <button disabled={isSendingMessage || (!msg.trim() && selectedFiles.length === 0)} type="button" onClick={handleSendMsg}
-                className='p-2 rounded-full hover:bg-zinc-300 hover:dark:bg-zinc-600 ml-1 cursor-pointer'>
-                {sending ?
-                  <span className="loading loading-spinner text-[#909090]"></span> :
-                  <Send size={20} color={(!msg.trim() && selectedFiles.length === 0) ? '#666' : '#248f60'} />}
+              <button disabled={!msg.trim() && selectedFiles.length === 0} type="button" onClick={handleSendMsg}
+                className={`p-2 rounded-full ml-1 transition-all duration-150 ${
+                  (!msg.trim() && selectedFiles.length === 0)
+                    ? 'opacity-60 cursor-default'
+                    : 'hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:scale-110 active:scale-95 cursor-pointer'
+                }`}>
+                <Send size={20} className="transition-transform duration-150" color={(!msg.trim() && selectedFiles.length === 0) ? '#666' : '#248f60'} />
               </button>
             </div>
           </div>

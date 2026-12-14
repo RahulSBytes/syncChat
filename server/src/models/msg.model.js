@@ -71,6 +71,24 @@ const messageSchema = new mongoose.Schema(
         ref: "User",
       }
     ],
+    reactions: [
+      {
+        emoji: { type: String, required: true },
+        userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+      },
+    ],
+    isEdited: {
+      type: Boolean,
+      default: false,
+    },
+    editedAt: Date,
+    storyReply: {
+      storyId: { type: mongoose.Schema.Types.ObjectId, ref: "Story" },
+      text: String,
+      mediaUrl: String,
+      mediaType: String,
+      bgColor: String,
+    },
   },
   { timestamps: true }
 );

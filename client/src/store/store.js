@@ -35,6 +35,22 @@ export const useUIStore = create((set) => ({
   setIsSearchPeopleClicked :()=>set((state) => ({ isSearchPeopleClicked: !state.isSearchPeopleClicked })),
   isNotificationClicked: false,
   setIsNotificationClicked :()=>set((state) => ({ isNotificationClicked: !state.isNotificationClicked })),
+  isLeftSidebarCollapsed: false,
+  setLeftSidebarCollapsed: (val) => set({ isLeftSidebarCollapsed: val }),
+  toggleLeftSidebar: () => set((state) => ({ isLeftSidebarCollapsed: !state.isLeftSidebarCollapsed })),
+  shouldFocusSearch: false,
+  setShouldFocusSearch: (val) => set({ shouldFocusSearch: val }),
+  isRightSidebarCollapsed: false,
+  setRightSidebarCollapsed: (val) => set({ isRightSidebarCollapsed: val }),
+  toggleRightSidebar: () => set((state) => ({ isRightSidebarCollapsed: !state.isRightSidebarCollapsed })),
+  isViewMembersOpen: false,
+  setIsViewMembersOpen: (val) => set({ isViewMembersOpen: val }),
+  activeAttachmentModal: null,
+  setActiveAttachmentModal: (val) => set({ activeAttachmentModal: val }),
+  isAddStoryOpen: false,
+  setIsAddStoryOpen: (val) => set({ isAddStoryOpen: val }),
+  activeStoryGroupIndex: null,
+  setActiveStoryGroupIndex: (val) => set({ activeStoryGroupIndex: val }),
 }));
 
 
