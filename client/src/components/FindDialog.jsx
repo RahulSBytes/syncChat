@@ -3,6 +3,7 @@ import { useUIStore } from "../store/store.js";
 import { useState, useEffect, useRef } from "react";
 import toast from 'react-hot-toast';
 import { useApiStore } from "../store/apiStore.js";
+import { Avatar } from "./minicomponents/Avatar.jsx";
 
 const FindDialog = () => {
   const [users, setUsers] = useState([]);
@@ -85,11 +86,12 @@ const FindDialog = () => {
                   {users.map(({ avatar, username, _id, fullName }) => (
                     <div key={_id} className="items-center flex justify-between pr-4">
                       <div className="flex gap-2 items-center">
-                        <img
+                        <Avatar user={{avatar,username}} size={14} />
+                        {/* <img
                           src={avatar?.url || avatar || "/image.png"}
                           className="h-8 w-8 rounded-full border-[2px] border-[#248F60] object-cover"
                           alt={`${username} avatar`}
-                        />
+                        /> */}
                         <div className="flex flex-col">
                           <span className="line-clamp-1 font-semibold text-secondary dark:text-secondary-dark">{username}</span>
                           {fullName && (

@@ -17,6 +17,15 @@ const chatRequestSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    type: {
+      type: String,
+      enum: ["friend", "group"],
+      default: "friend",
+    },
+    chatId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Chat",
+    },
   },
   { timestamps: true }
 );

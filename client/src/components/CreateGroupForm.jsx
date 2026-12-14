@@ -1,11 +1,13 @@
 import { Check, X, Camera, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useUIStore } from "../store/store.js";
 import { useAuthStore } from "../store/authStore.js";
-import { eligibleUserForGroupCreation } from "../helpers/helpers.js";
 import { useApiStore } from "../store/apiStore.js";
 import toast from "react-hot-toast";
 import { useChatStore } from "../store/chatStore.js";
+import { Avatar } from "./minicomponents/Avatar.jsx";
+import axios from "axios";
+import { server } from "../constants/config.js";
 
 const CreateGroupForm = () => {
   const setIsNewGroupClicked = useUIStore((state) => state.setIsNewGroupClicked);
@@ -14,25 +16,48 @@ const CreateGroupForm = () => {
   const [name, setname] = useState("");
   const [description, setDescription] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [userdata, setUserdata] = useState([]);
 
-  const contacts = useApiStore((state) => state.contacts)
   const createGroup = useApiStore((state) => state.createGroup)
-  const user = useAuthStore((state) => state.user)
   const setCurrentSelectedChatId = useChatStore((state) => state.setCurrentSelectedChatId)
 
-  const userdata = eligibleUserForGroupCreation(contacts, user);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await axios.get(`${server}/api/v1/chats/findUser`, {
+          params: { q: searchQuery.trim(), includeAll: true },
+          withCredentials: true,
+          signal: controller.signal,
+        });
+        if (Array.isArray(data)) {
+          setUserdata(data);
+        }
+      } catch (err) {
+        if (!axios.isCancel(err)) {
+          console.error("Error fetching users for group:", err);
+        }
+      }
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   async function onSubmitHandler(e) {
     e.preventDefault();
 
     // Validation
     if (!name.trim()) {
-      alert("Please enter a group name");
+      toast.error("Please enter a group name");
       return;
     }
 
-    if (selectedMembers.length < 2) {
-      alert("Please select at least three member");
+    if (selectedMembers.length < 1) {
+      toast.error("Please select at least one member");
       return;
     }
 
@@ -79,7 +104,7 @@ const CreateGroupForm = () => {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 ">
-      <div className="max-w-[85%] md:max-w-[60%] bg-surface dark:bg-surface-dark w-full  rounded-lg shadow-lg px-6 md:px-12 pt-8 pb-4 relative max-h-[90vh] overflow-y-scroll scrollbar-thin scrollbar-track-transparent scrollbar-thumb-searchbar dark:scrollbar-thumb-searchbar-dark">
+      <div className="max-w-[92%] md:max-w-[75%] lg:max-w-4xl bg-surface dark:bg-surface-dark w-full  rounded-lg shadow-lg px-6 md:px-12 pt-8 pb-4 relative max-h-[90vh] overflow-y-scroll scrollbar-thin scrollbar-track-transparent scrollbar-thumb-searchbar dark:scrollbar-thumb-searchbar-dark">
         <X
           onClick={setIsNewGroupClicked}
           className="absolute top-6 right-6 text-muted dark:text-muted-dark cursor-pointer"
@@ -88,8 +113,8 @@ const CreateGroupForm = () => {
 
         <h2 className="text-lg font-semibold mb-6 text-center text-primary dark:text-primary-dark"> Create New Group </h2>
 
-        <form onSubmit={onSubmitHandler} className="md:flex gap-6 flex-wrap items-center justify-center">
-          <div className=" flex flex-col justify-around gap-3  flex-1 min-w-[40%]">
+        <form onSubmit={onSubmitHandler} className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+          <div className="flex flex-col justify-around gap-3 min-w-0">
             {/* Avatar Upload Section */}
             <div className="flex flex-col items-center mb-4 ">
               <div className="relative">
@@ -147,7 +172,6 @@ const CreateGroupForm = () => {
               />
             </div>
 
-            {/* Description Section */}
             <div>
               <label className="block text-sm font-medium text-secondary dark:text-secondary-dark mb-1">
                 Description (Optional)
@@ -163,22 +187,32 @@ const CreateGroupForm = () => {
 
           </div>
 
-          <div className="flex flex-1 flex-col">
-            <label className="block text-sm font-medium  mb-2 text-primary dark:text-primary-dark"> Members </label>
+          <div className="flex flex-col min-w-0">
+            <label className="block text-sm font-medium  mb-2 text-primary dark:text-primary-dark"> Invite Members </label>
+            <input
+              type="text"
+              placeholder="Search any user..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full mb-2 placeholder:text-sm text-sm rounded border border-gray-300 bg-searchbar dark:bg-searchbar-dark text-secondary dark:text-secondary-dark px-3 py-1 outline-none"
+            />
             <div className="flex flex-col gap-3 pl-2 h-48 md:h-60 overflow-y-scroll scrollbar-thin scrollbar-track-transparent scrollbar-thumb-searchbar dark:scrollbar-thumb-searchbar-dark">
-              {userdata.map(({ avatar, fullName, username, _id }) => (
-                <div key={_id} className="items-center flex justify-between pr-4">
+              {userdata.map((user) => (
+                <div key={user._id} className="items-center flex justify-between pr-4">
                   <div className="flex gap-2 items-center min-w-0 flex-1">
-                    <img src={avatar.url || '/image.png'}
-                      className="h-8 w-8 rounded-full border-[1px] border-accent flex-shrink-0" />
-                    <div>
-
-                      <span className="line-clamp-1 font-semibold text-secondary dark:text-secondary-dark text-[14px] truncate">{fullName}</span>
-                      <span className="line-clamp-1 font-semibold text-[10px] text-muted dark:text-muted-dark">{username}</span>
+                    <Avatar user={user} />
+                    <div className="min-w-0 flex-1">
+                      <span className="line-clamp-1 font-semibold text-secondary dark:text-secondary-dark text-[14px] truncate">{user.fullName}</span>
+                      <span className="line-clamp-1 font-semibold text-[10px] text-muted dark:text-muted-dark truncate">{user.username}</span>
                     </div>
                   </div>
-                  <label onChange={() => handleMemberToggle(_id)} className=" flex-shrink-0">
-                    <input type="checkbox" className="h-5 w-5 checked:bg-surface dark:checked:bg-surface-dark border-2 border-zinc-400 dark:border-zinc-600 checkbox bg-transparent checked:shadow-none text-accent" />
+                  <label className="flex-shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedMembers.includes(user._id)}
+                      onChange={() => handleMemberToggle(user._id)}
+                      className="h-5 w-5 checked:bg-surface dark:checked:bg-surface-dark border-2 border-zinc-400 dark:border-zinc-600 checkbox bg-transparent checked:shadow-none text-accent"
+                    />
                   </label>
                 </div>
               ))}
