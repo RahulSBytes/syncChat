@@ -8,22 +8,21 @@ import {
 import { customError } from "../middleware/error.js";
 
 export async function registerUser(req, res, next) {
-
-  console.log("reached registerUser")
-
   const { username, fullName, email, bio, password } = req.body;
+
   const isExists = await User.findOne(
     { $or: [{ email }, { username }] },
-    "username email"
+    "username email",
   );
 
   if (isExists) {
-    return next(new customError("user with same credential exists", 409));
+    return next(new customError("User with same credential exists", 409));
   }
 
-  let result;
-  if(req.file){
-    result = await uploadFilesToCloudinary([req.file]);
+  let avatarUrl;
+  if (req.file) {
+    const result = await uploadFilesToCloudinary([req.file]);
+    avatarUrl = result[0];
   }
 
   const createdUser = await User.create({
@@ -32,7 +31,7 @@ export async function registerUser(req, res, next) {
     password,
     fullName,
     email,
-    avatar: result[0],
+    avatar: avatarUrl,
   });
 
   sendToken(res, createdUser);
@@ -53,6 +52,8 @@ export async function loginUser(req, res, next) {
 }
 
 export async function logoutUser(req, res) {
+console.log("hii frrom logout")
+
   return res.clearCookie("synqchat-token", cookieOptions).status(200).json({
     message: "successfully logged out",
     success: true,

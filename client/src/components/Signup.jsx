@@ -33,6 +33,8 @@ function Login() {
       formData.append('username', username)
       formData.append('avatar', avatar[0])
 
+      console.log("form data hai1 :: ",bio, username, fullName, password, email, avatar)
+      
       const { data } = await axios.post(`${server}/api/v1/auth/register`, formData, {
         withCredentials: true,
         headers: { "Content-Type": "multipart/form-data" },
@@ -47,7 +49,7 @@ function Login() {
       navigate('/')
     } catch (err) {
       setLoggingIn(false)
-      toast.error("error signing up")
+      toast.error("Error signing up");
     }
   }
 

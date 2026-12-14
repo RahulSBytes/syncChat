@@ -34,7 +34,7 @@ export const useAuthStore = create((set) => ({
 
   logout: async () => {
     set({ error: null });
-    const [data, error] = await apiRequest(
+    const [_, error] = await apiRequest(
       axios.post(`${server}/api/v1/auth/logout`, {}, { withCredentials: true })
     );
 

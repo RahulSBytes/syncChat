@@ -1,17 +1,24 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 const useSocketEvents = (socket, handlers) => {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
   useEffect(() => {
-    Object.entries(handlers).forEach(([event, handler]) => {
-      socket.on(event, handler);
+    if (!socket) return;
+
+    const listeners = Object.keys(handlersRef.current).map((event) => {
+      const listener = (...args) => handlersRef.current[event]?.(...args);
+      socket.on(event, listener);
+      return [event, listener];
     });
 
     return () => {
-      Object.entries(handlers).forEach(([event, handler]) => {
-        socket.off(event, handler);
+      listeners.forEach(([event, listener]) => {
+        socket.off(event, listener);
       });
     };
-  }, [socket, handlers]);
+  }, [socket]);
 };
 
 export default useSocketEvents;

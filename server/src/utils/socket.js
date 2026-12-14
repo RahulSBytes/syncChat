@@ -1,6 +1,6 @@
 // socket.js
 import { getSockets, userSocketIDs } from "../utils/socketHelpers.js";
-import { ONLINE_USERS, START_TYPING, STOP_TYPING } from "../../constants/events.js";
+import { GET_ONLINE_USERS, ONLINE_USERS, START_TYPING, STOP_TYPING } from "../../constants/events.js";
 
 const onlineUsers = new Set();     
 const userSockets = new Map(); 
@@ -25,26 +25,36 @@ const socketHandler = (io) => {
     
     io.emit(ONLINE_USERS, Array.from(onlineUsers));
 
+    socket.on(GET_ONLINE_USERS, () => {
+      socket.emit(ONLINE_USERS, Array.from(onlineUsers));
+    });
+
     // ------------typing
     const username = socket.user.username;
 
     // ✅ Handle typing start
-    socket.on(START_TYPING, ({ chatId, members }) => {
-      const memberSockets = getSockets(members.filter(el => el._id !== socket.user._id));
-      socket.to(memberSockets).emit(START_TYPING, { 
-        chatId,
-        userId,
-        username
-      });
+    socket.on(START_TYPING, ({ chatId, members = [] }) => {
+      const otherMembers = members.filter((el) => String(el?._id ?? el) !== userId);
+      const memberSockets = getSockets(otherMembers);
+      if (memberSockets.length > 0) {
+        socket.to(memberSockets).emit(START_TYPING, {
+          chatId,
+          userId,
+          username,
+        });
+      }
     });
 
     // ✅ Handle typing stop
-    socket.on(STOP_TYPING, ({ chatId, members }) => {
-      const memberSockets = getSockets(members.filter(id => id !== userId));
-      socket.to(memberSockets).emit(STOP_TYPING, { 
-        chatId,
-        userId
-      });
+    socket.on(STOP_TYPING, ({ chatId, members = [] }) => {
+      const otherMembers = members.filter((el) => String(el?._id ?? el) !== userId);
+      const memberSockets = getSockets(otherMembers);
+      if (memberSockets.length > 0) {
+        socket.to(memberSockets).emit(STOP_TYPING, {
+          chatId,
+          userId,
+        });
+      }
     });
 
     // --typing

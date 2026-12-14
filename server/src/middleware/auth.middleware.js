@@ -5,10 +5,14 @@ export function validateSignin(req, res, next) {
   const { username, fullName, password, bio, email } = req.body;
   const { error } = signinSchema.validate(
     { username, fullName, password, bio, email },
-    { abortEarly: true }
+    { abortEarly: true },
   );
 
-  if (error) 
+  console.log("validateSignin :: ", req.body);
+
+  if (error) {
+    console.log("Joi error :: ", error.details);
     return next(new customError("error validating the credentials", 404));
+  }
   next();
 }

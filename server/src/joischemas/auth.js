@@ -1,17 +1,14 @@
 import Joi from "joi";
 
 export const signinSchema = Joi.object({
-fullName : Joi.string().trim().required().max(30),
-username:Joi.string().required().trim().min(3),
-bio: Joi.string().max(200),
-email: Joi.string().email().required(),
-password : Joi.string().pattern(/^[A-Za-z][A-Za-z0-9-]*$/).min(6).required(),
-});
-
+  fullName: Joi.string().trim().required().max(30),
+  username: Joi.string().required().trim().min(3).max(20),
+  bio: Joi.string().trim().max(200).allow("").optional(),
+  email: Joi.string().email().required(),
+  password: Joi.string().min(6).required(),
+}).unknown(true);;
 
 export const loginSchema = Joi.object({
-username:Joi.string().required().trim(),
-password : Joi.string().required(),
+  username: Joi.string().required().trim(),
+  password: Joi.string().required(),
 });
-
-
